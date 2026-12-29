@@ -12,15 +12,17 @@ final class Setup
     public static function checks(): array
     {
         $dir = App::dataDir();
+        $db = array_values(array_filter([extension_loaded('pdo_sqlite') ? 'SQLite' : null, extension_loaded('pdo_mysql') ? 'MySQL' : null]));
         $c = [
-            ['PHP 8.1 or newer', PHP_VERSION_ID >= 80100, 'This server runs PHP ' . PHP_VERSION, true],
-            ['Private data folder', is_writable($dir), 'Uploads and settings are kept in ' . $dir, true],
-            ['Database support', extension_loaded('pdo_sqlite') || extension_loaded('pdo_mysql'), 'Needs the pdo_sqlite or pdo_mysql extension', true],
-            ['Text and encryption support', extension_loaded('mbstring') && extension_loaded('openssl'), 'Needs the mbstring and openssl extensions', true],
-            ['Page images served directly', is_writable(CUT_ROOT . '/public'), 'Without write access to the public folder, pages are sent by PHP, which is slower', false],
-            ['Picture tools', extension_loaded('gd'), 'Used for link previews on WhatsApp and Facebook', false],
+            // name, passed, what it means when it passed, what to do when it did not, required
+            ['PHP 8.1 or newer', PHP_VERSION_ID >= 80100, 'This server runs PHP ' . PHP_VERSION, 'This server runs PHP ' . PHP_VERSION . '. Choose 8.1 or newer in your hosting panel.', true],
+            ['Private data folder', is_writable($dir), 'Uploads and settings are kept in ' . $dir, 'The website cannot write to ' . $dir . '. Allow it, or set APP_DATA_DIR to another folder.', true],
+            ['Database', $db !== [], implode(' and ', $db) . ' ' . (count($db) > 1 ? 'are' : 'is') . ' available', 'Switch on the PHP extension pdo_sqlite or pdo_mysql.', true],
+            ['Text and encryption', extension_loaded('mbstring') && extension_loaded('openssl'), 'Every language, and encrypted passwords and keys', 'Switch on the PHP extensions mbstring and openssl.', true],
+            ['Fast page images', is_writable(CUT_ROOT . '/public'), 'The web server sends them directly', 'Allow writing to the public folder. Until then PHP sends the pages, which is slower.', false],
+            ['Link previews', extension_loaded('gd'), 'Links show the cover on WhatsApp and Facebook', 'Switch on the PHP extension gd to show the cover when a link is shared.', false],
         ];
-        return array_map(static fn ($x) => ['name' => $x[0], 'ok' => $x[1], 'text' => $x[2], 'must' => $x[3]], $c);
+        return array_map(static fn ($x) => ['name' => $x[0], 'ok' => $x[1], 'text' => $x[1] ? $x[2] : $x[3], 'must' => $x[4]], $c);
     }
 
     public static function handle(): never

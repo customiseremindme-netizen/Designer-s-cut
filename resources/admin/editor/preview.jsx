@@ -4,8 +4,10 @@ import { useEffect, useRef } from 'preact/hooks';
 const MOVES = ['speed', 'shading', 'gloss', 'edges'];
 
 export function Preview({ uid, state, stamp = '', page = 1, onPage, goTo }) {
-  const frame = useRef(), sent = useRef({}), ready = useRef(false), now = useRef(state), at = useRef(page), heard = useRef(onPage), raf = useRef(0), show = useRef(0);
+  const frame = useRef(), sent = useRef({}), ready = useRef(false), now = useRef(state), at = useRef(page), heard = useRef(onPage), raf = useRef(0), show = useRef(0), want = useRef(0), late = useRef(0);
   now.current = state; heard.current = onPage;
+  /** Turn to a page. Reports about other pages do not count until it is there. */
+  const turnTo = (n) => { at.current = want.current = n; clearTimeout(late.current); late.current = setTimeout(() => { want.current = 0; }, 1600); post({ page: n }); };
   const post = (m) => frame.current?.contentWindow?.postMessage({ editor: true, ...m }, location.origin);
   // Only what changed is sent, at most once a frame.
   const push = () => {
@@ -23,14 +25,20 @@ export function Preview({ uid, state, stamp = '', page = 1, onPage, goTo }) {
   useEffect(() => {
     const on = (e) => {
       if (e.origin !== location.origin || e.source !== frame.current?.contentWindow || !e.data?.flipbook) return;
-      if (e.data.flipbook === 'ready') { ready.current = true; sent.current = {}; push(); if (at.current > 1) requestAnimationFrame(() => post({ page: at.current })); }
-      if (e.data.flipbook === 'page') { at.current = e.data.page; heard.current?.(e.data.page); }
+      if (e.data.flipbook === 'ready') { ready.current = true; sent.current = {}; push(); if (at.current > 1) requestAnimationFrame(() => turnTo(at.current)); }
+      // An open spread shows two pages. Keep the one being worked on when it is one of them.
+      if (e.data.flipbook === 'page') {
+        const open = e.data.pages || [e.data.page];
+        if (want.current) { if (!open.includes(want.current)) return; want.current = 0; }
+        if (!open.includes(at.current)) at.current = e.data.page;
+        heard.current?.(at.current);
+      }
     };
     addEventListener('message', on);
-    return () => { removeEventListener('message', on); cancelAnimationFrame(raf.current); clearTimeout(show.current); };
+    return () => { removeEventListener('message', on); cancelAnimationFrame(raf.current); clearTimeout(show.current); clearTimeout(late.current); };
   }, []);
   useEffect(() => { ready.current = false; sent.current = {}; }, [uid, stamp]);
   useEffect(push, [state]);
-  useEffect(() => { if (goTo && ready.current) { at.current = goTo.page; post({ page: goTo.page }); } }, [goTo]);
+  useEffect(() => { if (goTo && ready.current) turnTo(goTo.page); }, [goTo]);
   return <iframe key={uid + stamp} ref={frame} class="preview" src={`/admin/preview/${uid}`} title="Preview of the flipbook" allow="fullscreen; autoplay; clipboard-write" />;
 }

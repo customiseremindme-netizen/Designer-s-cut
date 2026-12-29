@@ -47,6 +47,9 @@ export function titleFrom(name) {
   return (t.charAt(0).toUpperCase() + t.slice(1)).slice(0, 120);
 }
 
+/** The title from the file's name, unless the name says nothing: "document (3).pdf", "scan0012.pdf", a string of digits. */
+const named = (file) => { const t = titleFrom(file); return /[\p{L}\p{M}]{3}/u.test(t) && !/^(untitled|document|scan(ned)?|download|output|export|file|print|pdf|img|image|whatsapp( image| document)?|doc|new|final|attachment)s?[\s\d().-]*(at [\d. ]+([ap]m)?)?$/i.test(t) && !/^[\da-f]{12,}$/i.test(t.replace(/[\s-]/g, '')) ? t : ''; };
+
 /** A rectangle in PDF units as it lies on the turned and flipped page. */
 const rect = (vp, [x1, y1, x2, y2]) => { const [a, b] = vp.convertToViewportPoint(x1, y1), [c, d] = vp.convertToViewportPoint(x2, y2); return { x: Math.min(a, c), y: Math.min(b, d), w: Math.abs(c - a), h: Math.abs(d - b) }; };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -111,7 +114,8 @@ export class Converter {
       this.raw.push(p);
     }
     const meta = await doc.getMetadata().catch(() => null), own = String(meta?.info?.Title || '').trim();
-    this.title = own.length > 3 && own.length < 120 && !/untitled|^microsoft|\.(indd|ai|docx?|pptx?|cdr|psd|pdf|qxd|pub)\b|^[\w-]*\d{4,}[\w-]*$|^document\s*\d*$/i.test(own) ? own : titleFrom(this.files[0].name);
+    const inside = own.length > 3 && own.length < 120 && !/untitled|^microsoft|\.(indd|ai|docx?|pptx?|cdr|psd|pdf|qxd|pub)\b|^[\w-]*\d{4,}[\w-]*$|^document\s*\d*$/i.test(own) ? own : '';
+    this.title = named(this.files[0].name) || (inside ? inside.charAt(0).toUpperCase() + inside.slice(1) : '') || titleFrom(this.files[0].name);
     this.outlineRaw = await doc.getOutline().catch(() => null);
   }
 

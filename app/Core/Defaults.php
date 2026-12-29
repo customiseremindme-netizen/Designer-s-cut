@@ -29,7 +29,7 @@ final class Defaults
         'smtp_host' => '', 'smtp_port' => 587, 'smtp_user' => '', 'smtp_pass' => '', 'smtp_secure' => 'tls',
         'razorpay_key' => '', 'razorpay_secret' => '', 'razorpay_webhook' => '', 'razorpay_on' => false,
         'upi_id' => '', 'upi_name' => '', 'bank' => '',
-        'seller_name' => '', 'seller_address' => '', 'seller_state' => '', 'seller_gstin' => '', 'gst_rate' => 18, 'gst_inclusive' => false, 'sac' => '998315', 'invoice_prefix' => 'DC',
+        'seller_name' => '', 'seller_address' => '', 'seller_state' => '', 'seller_gstin' => '', 'gst_rate' => 18.0, 'gst_inclusive' => false, 'sac' => '998315', 'invoice_prefix' => 'DC',
         'ga4' => '', 'pixel' => '',
         'max_upload_mb' => 400,
         'viewer' => [],                   // changes to the viewer defaults for new flipbooks

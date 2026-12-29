@@ -17,7 +17,7 @@ export function bookMenu(b, { changed, gone, full }) {
     !full && edit && { text: 'Edit', icon: iPencilSimple, href: '/admin/books/' + b.uid },
     b.status !== 'draft' && { text: 'Open the flipbook', icon: iArrowSquareOut, href: b.url, target: '_blank' }, b.status === 'live' && { text: 'Copy link', icon: iLinkSimple, run: () => copyText(b.url) },
     !full && edit && { text: 'Share and embed', icon: iShareFat, run: () => go(`/admin/books/${b.uid}#share`) }, { text: 'Reading report', icon: iChartLineUp, href: `/admin/books/${b.uid}/report` },
-    edit && '-', edit && b.pages > 0 && { text: 'Replace the PDF', icon: iArrowsClockwise, run: async () => { const x = b.settings ? b : await run(() => api.get('books/' + b.uid)); if (x) { go('/admin/books/' + b.uid); pickFiles({ how: 'replace', book: x }); } } },
+    edit && '-', edit && b.pages > 0 && { text: 'Replace the PDF', icon: iArrowsClockwise, run: () => pickFiles(async () => { const x = b.settings ? b : await run(() => api.get('books/' + b.uid)); if (!x) return null; go('/admin/books/' + b.uid); return { how: 'replace', book: x }; }, true) },
     edit && b.pdf && { text: 'Download the PDF', icon: iDownloadSimple, run: () => run(() => download(`books/${b.uid}/source`)) },
     edit && { text: 'Make a copy', icon: iCopy, run: async () => { const c = await run(() => api.post(`books/${b.uid}/duplicate`), 'Copied. The copy is a draft.'); if (c) { forget('books'); loadBoot(); if (full) go('/admin/books/' + c.uid); else changed(c, true); } } },
     edit && b.pages > 0 && (b.status === 'draft' ? { text: 'Publish', icon: iEye, run: () => status('live') } : { text: 'Take offline', icon: iEyeSlash, run: () => status('draft') }),

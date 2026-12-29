@@ -38,7 +38,7 @@ export function Editor({ id }) {
     if (!['pages', 'spots'].includes(t) && ['pages', 'spots'].includes(tab)) setJump({ page: bk.page.value });
     setTabNow(t); history.replaceState(null, '', '#' + t); panel.current?.scrollTo(0, 0);
   };
-  useEffect(() => { tabs.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' }); }, [tab]);
+  useEffect(() => { tabs.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' }); }, [tab, !!b]);
   useEffect(() => {
     const on = (e) => {
       const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase(); if (!mod) return;

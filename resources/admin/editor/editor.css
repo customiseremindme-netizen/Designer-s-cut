@@ -69,7 +69,7 @@
 .making-bad { font-size: 40px; } .making-none { margin: auto; display: grid; justify-items: center; gap: 8px; text-align: center; } .making-none .btn { margin-top: 10px; } .cutting { display: grid; gap: 14px; margin: 6px 6px 12px; padding: 17px 18px; border-radius: 14px; background: #fff; box-shadow: 0 0 0 1px var(--line); } .cutting h2 { font-size: 1.04rem; }
 
 /* The starting look of new flipbooks, in the settings */
-.defaults { display: grid; grid-template-columns: 372px minmax(0, 1fr); gap: 32px; align-items: start; } .defaults-panel { display: grid; gap: 14px; margin-left: -6px; min-width: 0; } .defaults-panel > .soft { padding-left: 6px; } .defaults-view { position: sticky; top: 24px; height: min(720px, calc(100dvh - 120px)); border-radius: 16px; overflow: hidden; background: #e4e7e3; display: grid; place-items: center; } .claim { flex-wrap: wrap; }
+.defaults { display: grid; grid-template-columns: 372px minmax(0, 1fr); gap: 32px; align-items: start; } .defaults-panel { display: grid; gap: 14px; margin-left: -6px; min-width: 0; } .defaults-panel > .soft { padding-left: 6px; } .defaults-panel > .segment { margin-inline: 6px; } .defaults-view { position: sticky; top: 24px; height: min(720px, calc(100dvh - 120px)); border-radius: 16px; overflow: hidden; background: #e4e7e3; display: grid; place-items: center; } .claim { flex-wrap: wrap; }
 .list-main.is-wrap :is(b, small) { white-space: normal; overflow-wrap: anywhere; } .list .is-good { color: var(--good); } .list .is-bad { color: var(--bad); }
 
 @media (max-width: 1180px) { .ed { grid-template-columns: 84px 340px minmax(0, 1fr); } .ed-tabs { padding-left: 8px; } .ed-tabs button { font-size: 13px; } .defaults { grid-template-columns: 340px minmax(0, 1fr); gap: 20px; } }

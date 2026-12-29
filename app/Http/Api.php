@@ -131,10 +131,13 @@ final class Api
         $books = array_map(static fn ($b) => Books::card($b, $a), $db->all('SELECT * FROM books WHERE account_id=? ORDER BY updated_at DESC LIMIT 6', [$a['id']]));
         $o = ['stats' => Stats::report(30, null, $a['id']), 'books' => $books, 'leads' => Leads::list($a['id'], '', '', null, 5)['items'],
             'start' => ['book' => (bool) $db->val('SELECT 1 FROM books WHERE account_id=? AND sample=0', [$a['id']]), 'live' => (bool) $db->val("SELECT 1 FROM books WHERE account_id=? AND sample=0 AND status='live'", [$a['id']]), 'brand' => $a['brand']['logo'] !== '', 'contact' => $a['brand']['whatsapp'] !== '' || $a['brand']['email'] !== '']];
+        if (Auth::isOwner() && $a['kind'] === 'owner') {
+            $o['start']['site'] = App::setting('contact_email') !== '' || App::setting('contact_phone') !== '' || App::setting('contact_whatsapp') !== '';
+        }
         if (Auth::isStaff() && $a['kind'] === 'owner') {
             $m = strtotime(date('Y-m-01'));
             $o['platform'] = ['customers' => (int) $db->val("SELECT COUNT(*) FROM accounts WHERE kind='customer' AND status='active'"), 'pending' => array_map(static fn ($r) => ['uid' => $r['uid'], 'name' => $r['name'], 'created_at' => (int) $r['created_at']], $db->all("SELECT uid, name, created_at FROM accounts WHERE status='pending' ORDER BY created_at LIMIT 5")), 'claims' => (int) $db->val("SELECT COUNT(*) FROM payments WHERE status='pending'"), 'month' => (int) $db->val("SELECT COALESCE(SUM(amount),0) FROM payments WHERE status='paid' AND paid_at>=?", [$m]), 'books' => (int) $db->val("SELECT COUNT(*) FROM books WHERE status='live'"),
-                'ending' => array_map(static fn ($r) => ['uid' => $r['uid'], 'name' => $r['name'], 'until' => (int) $r['period_end'], 'trial' => $r['status'] === 'trial'], $db->all("SELECT a.uid, a.name, s.period_end, s.status FROM subscriptions s JOIN accounts a ON a.id=s.account_id WHERE a.status='active' AND s.provider='manual' AND s.period_end BETWEEN ? AND ? ORDER BY s.period_end LIMIT 6", [time() - 86400 * 14, time() + 86400 * 14])),
+                'ending' => array_map(static fn ($r) => ['uid' => $r['uid'], 'name' => $r['name'], 'until' => (int) $r['period_end'], 'trial' => $r['status'] === 'trial'], $db->all("SELECT a.uid, a.name, s.period_end, s.status FROM subscriptions s JOIN accounts a ON a.id=s.account_id WHERE a.status='active' AND s.provider='manual' AND s.period_end BETWEEN ? AND ? ORDER BY s.period_end LIMIT 6", [time() - 86400 * 14, time() + 86400 * 7])),
                 'activity' => array_map(static fn ($r) => ['type' => $r['type'], 'text' => $r['text'], 'link' => $r['link'], 'at' => (int) $r['created_at'], 'who' => $r['name']], $db->all('SELECT v.*, a.name FROM activity v LEFT JOIN accounts a ON a.id=v.account_id ORDER BY v.id DESC LIMIT 12'))];
         }
         return $o;
@@ -765,7 +768,7 @@ final class Api
                 $k === 'home_books' => array_values(array_filter(array_slice((array) $v, 0, 4), static fn ($x) => is_string($x) && preg_match('/^[a-z0-9]{6,20}$/', $x))),
                 in_array($k, ['terms', 'privacy'], true) => Text::clean((string) $v, 60000, true),
                 in_array($k, ['bank', 'seller_address'], true) => Text::clean((string) $v, 1000, true),
-                is_bool($d) => (bool) $v, is_int($d) => max(0, (int) $v),
+                is_bool($d) => (bool) $v, is_int($d) => max(0, (int) $v), is_float($d) => max(0.0, round((float) $v, 2)),
                 $k === 'accent' => Text::color((string) $v, (string) $d),
                 $k === 'signup' => in_array($v, ['open', 'approval', 'closed'], true) ? $v : $d,
                 $k === 'lapse' => $v === 'brand' ? 'brand' : 'pause',

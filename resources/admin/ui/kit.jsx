@@ -62,12 +62,16 @@ export function CopyField({ label, text, hint, area }) {
 
 // ------------------------------------------------------------------ layers
 /** A dialog in the middle, or a sheet at the side. */
+/** Open dialogs, the outermost first. Messages show inside the one on top, because everything behind it is out of reach. */
+const layers = signal([]);
 export function Dialog({ title, onClose, children, foot, size = '', side, onSubmit }) {
   const ref = useRef(), from = useRef(null), t = useId();
   useLayoutEffect(() => { const d = ref.current; d.showModal(); const f = d.querySelector('[autofocus]'); f?.focus(); return () => d.close(); }, []);
+  useLayoutEffect(() => { layers.value = [...layers.value, t]; return () => { layers.value = layers.value.filter((x) => x !== t); }; }, []);
   const Body = onSubmit ? 'form' : 'div';
   return <dialog ref={ref} class={cx('dialog', size && 'is-' + size, side && 'is-side')} aria-labelledby={t} onCancel={(e) => { if (e.target === ref.current) { e.preventDefault(); onClose(); } }} onPointerDown={(e) => { from.current = e.target; }} onClick={(e) => { if (e.target === ref.current && from.current === ref.current) onClose(); }}>
     <Body class="dialog-in" {...(onSubmit ? { onSubmit: (e) => { e.preventDefault(); onSubmit(); }, noValidate: true } : {})}><header><h2 id={t}>{title}</h2><Button kind="plain" icon={iX} label="Close" onClick={onClose} /></header><div class="dialog-body">{children}</div>{foot && <footer>{foot}</footer>}</Body>
+    <Notes layer={t} />
   </dialog>;
 }
 const asking = signal(null);
@@ -92,8 +96,9 @@ export function Menu({ items, label = 'More', icon = iDotsThree, kind = 'plain',
   }, [open]);
   return <div class={cx('menu', open && 'is-open', up && 'is-up')} ref={box}><Button kind={kind} small={small} icon={icon} tail={tail} label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => set(!open)}>{children}</Button>{open && <div class="menu-list" role="menu">{items.filter(Boolean).map((x) => (x === '-' ? <hr /> : x.href ? <a role="menuitem" href={x.href} target={x.target} rel={x.target ? 'noopener' : undefined} onClick={() => set(false)}><Icon i={x.icon} />{x.text}</a> : <button type="button" role="menuitem" class={x.bad ? 'is-bad' : ''} onClick={() => { set(false); x.run(); }}><Icon i={x.icon} />{x.text}</button>))}</div>}</div>;
 }
-export function Notes() {
-  return <div class="notes" role="status" aria-live="polite">{notes.value.map((n) => <div class={cx('note', n.bad && 'is-bad')} key={n.id}><Icon i={n.bad ? iWarningCircle : iCheckCircle} /><span>{n.text}</span>{n.action && <button type="button" onClick={() => { hush(n.id); n.action.run(); }}>{n.action.text}</button>}<button type="button" class="note-x" aria-label="Dismiss" onClick={() => hush(n.id)}><Icon i={iX} /></button></div>)}</div>;
+export function Notes({ layer }) {
+  const mine = layers.value[layers.value.length - 1] === layer;
+  return <div class="notes" role="status" aria-live="polite">{mine && notes.value.map((n) => <div class={cx('note', n.bad && 'is-bad')} key={n.id}><Icon i={n.bad ? iWarningCircle : iCheckCircle} /><span>{n.text}</span>{n.action && <button type="button" onClick={() => { hush(n.id); n.action.run(); }}>{n.action.text}</button>}<button type="button" class="note-x" aria-label="Dismiss" onClick={() => hush(n.id)}><Icon i={iX} /></button></div>)}</div>;
 }
 
 // ------------------------------------------------------------------ page furniture

@@ -13,8 +13,9 @@ export function VisitsChart({ series }) { const ref = useRef(); useEffect(() => 
 function Steps({ start }) {
   const list = [
     [start.book, 'Add your first flipbook', '/admin/books'], [start.brand, 'Upload your logo', '/admin/brand'],
-    [start.contact, 'Add the contact details readers can use', '/admin/brand#contact'], [start.live, 'Publish a flipbook and share the link', '/admin/books']
-  ];
+    [start.contact, 'Add the contact details readers can use', '/admin/brand#contact'], [start.live, 'Publish a flipbook and share the link', '/admin/books'],
+    'site' in start && [start.site, 'Put your contact details on the website', '/admin/website']
+  ].filter(Boolean);
   if (list.every(([d]) => d)) return null;
   return <section class="block"><header><h2>Getting started</h2></header><ul class="steps">{list.map(([done, text, to]) => <li class={done ? 'is-done' : ''}><a href={to}>{done ? <Icon i={iCheckCircle} /> : <i class="todo" />}<b>{text}</b>{done ? <span class="sr">Done</span> : <Icon i={iCaretRight} />}</a></li>)}</ul></section>;
 }
@@ -33,6 +34,9 @@ function Studio({ p }) {
 }
 const Activity = ({ list }) => (list.length ? <section class="block"><header><h2>Latest</h2></header><ul class="feed">{list.map((a) => <li>{a.link ? <a href={a.link}>{a.text}</a> : <span>{a.text}</span>}<small>{ago(a.at)}</small></li>)}</ul></section> : null);
 
+/** An open spread with its crop marks, waiting on the mat. */
+const Blank = () => <svg class="start-blank" viewBox="0 0 372 240" aria-hidden="true"><path class="is-sheet" d="M36 14h300v212H36z" /><path class="is-edge" d="M36 14h300v212H36zM186 14v212" /><path class="is-crop" d="M36 0v8M336 0v8M36 232v8M336 232v8M22 14h8M22 226h8M342 14h8M342 226h8M186 0v8M186 232v8" /></svg>;
+
 export function Home() {
   useTitle('Home');
   const d = useLoad('home', () => api.get('home')), { account, user } = boot.value, late = ['due', 'lapsed', 'none'].includes(account.billing.state) && account.kind !== 'owner';
@@ -43,6 +47,7 @@ export function Home() {
       <section class="start-mat mat">
         <div class="start-text"><h1>{can('editor') ? (first || !x.books.length ? 'Drop in your first PDF' : 'Drop in a PDF') : account.name}</h1><p>{can('editor') ? (first ? `Everything is set up${user.name ? ', ' + user.name.split(' ')[0] : ''}. Drop a catalogue anywhere on this page and it opens as a flipbook, ready to style and share.` : 'Drop it anywhere on this page. It opens as a flipbook while the pages are still being prepared.') : 'You can see the flipbooks, enquiries and reports of this workspace.'}</p>{can('editor') && <Button kind="main" icon={iUploadSimple} onClick={() => pickFiles()}>Choose a PDF</Button>}</div>
         {x.books.some((b) => b.thumb) && <div class="start-covers">{x.books.filter((b) => b.thumb).slice(0, 4).map((b) => <a href={'/admin/books/' + b.uid} aria-label={b.title} title={b.title}><Cover book={b} /></a>)}</div>}
+        {!x.books.length && <Blank />}
       </section>
       <div class="two">
         <div class="stack" style={{ gap: '44px' }}>

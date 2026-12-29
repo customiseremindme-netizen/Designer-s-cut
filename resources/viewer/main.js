@@ -272,7 +272,7 @@ export class Viewer {
     this.track.pages(p);
     if (this.settings.deepLink !== false && !this.data.preview && !first) { try { history.replaceState(null, '', p[0] === 1 ? location.pathname + location.search : '#page=' + p[0]); } catch { /* sandboxed frame */ } }
     if (!this.gate.check('page', last, () => { this.stage.locked = false; })) { this.play(false); }
-    this.post('page', { page: p[0], pages: p });
+    if (this.told !== p.join()) { this.told = p.join(); this.post('page', { page: p[0], pages: p }); }
   }
 
   settled() {
@@ -428,9 +428,11 @@ export class Viewer {
       this.paint();
       if (remount) { this.buildChrome(); this.measure(false); this.stage.setEffect(b.effect); }
     }
-    this.index(); this.buildChrome(); this.measure(false); this.stage.resize();
-    this.stage.engine.sig = null; this.stage.engine.render?.();
-    this.ruler?.draw(); this.changed(true);
+    if (m.settings || m.brand || m.outline || m.hotspots || m.title !== undefined) {
+      this.index(); this.buildChrome(); this.measure(false); this.stage.resize();
+      this.stage.engine.sig = null; this.stage.engine.render?.();
+      this.ruler?.draw(); this.changed(true);
+    }
     if (m.page) this.goTo(m.page);
     if (m.demo) this.turn(this.stage.engine.canTurn(1) ? 1 : -1);
   }
