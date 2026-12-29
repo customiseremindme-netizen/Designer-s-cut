@@ -386,8 +386,9 @@ export class FlipEngine extends Emitter {
   cast(node, side, w, k) {
     const d = side * this.dir;
     node.style.opacity = k > 0.02 ? `calc(var(--book-shadow, 1) * ${Math.min(1, k * 1.6).toFixed(3)})` : '0';
-    node.style.transform = `translate3d(${d > 0 ? 0 : -w}px, ${-this.g.pageH / 2 - this.o}px, 0)`;
-    node.style.width = w + 'px';
+    const from = Math.min(w, this.inset); // a wire-bound page starts beside the spine, not on it
+    node.style.transform = `translate3d(${d > 0 ? from : -w}px, ${-this.g.pageH / 2 - this.o}px, 0)`;
+    node.style.width = w - from + 'px';
     node.style.height = this.g.pageH + this.o * 2 + 'px';
   }
 
@@ -494,17 +495,17 @@ export class FlipEngine extends Emitter {
 
   // ------------------------------------------------------------------ notebook binding
 
+  /** An arc bridges two pages; when only one side is there the wire loops round behind the paper instead. */
   drawRings() {
-    const { pageH } = this.g, g = this.inset;
-    const pitch = clamp(pageH / 26, 15, 30), n = Math.max(6, Math.floor((pageH * 0.92) / pitch));
-    const H = (n - 1) * pitch, R = g * 0.86;
+    const { pageH } = this.g, g = this.inset, x = (k) => (g * k).toFixed(1);
+    const pitch = clamp(pageH / 26, 15, 30), n = Math.max(6, Math.floor((pageH * 0.92) / pitch)), y = (k) => (pitch * k).toFixed(1);
+    const H = (n - 1) * pitch, r = (pitch * 0.13).toFixed(1), k = this.dir;
+    const hole = (side) => `<circle class="hole ${side > 0 ? 'r' : 'l'}" cx="${x(1.3 * side * k)}" cy="1" r="${r}"/>`;
+    const loop = (side) => { const m = (v) => x(v * side * k); return `<path class="wire is-${side > 0 ? 'front' : 'back'}" d="M${m(1.3)} 1C${m(0.75)} ${y(-0.4)} ${m(-0.3)} ${y(-0.36)} ${m(-0.3)} ${y(0.02)}C${m(-0.3)} ${y(0.27)} ${m(0.5)} ${y(0.27)} ${m(0.99)} ${y(0.25)}"/>`; };
+    const one = `${hole(-1)}${hole(1)}<path class="wire is-open" d="M${x(-1.3)} 1C${x(-0.95)} ${y(-0.36)} ${x(0.95)} ${y(-0.36)} ${x(1.3)} 1"/>${loop(1)}${loop(-1)}`;
     let s = '';
-    for (let i = 0; i < n; i++) {
-      const y = -H / 2 + i * pitch;
-      s += `<g transform="translate(0 ${y.toFixed(1)})"><ellipse class="hole l" cx="${(-g * 1.12).toFixed(1)}" cy="1" rx="${(pitch * 0.13).toFixed(1)}" ry="${(pitch * 0.13).toFixed(1)}"/><ellipse class="hole r" cx="${(g * 1.12).toFixed(1)}" cy="1" rx="${(pitch * 0.13).toFixed(1)}" ry="${(pitch * 0.13).toFixed(1)}"/>`
-        + `<path class="wire" d="M${(-g * 1.12).toFixed(1)} 1C${(-R).toFixed(1)} ${(-pitch * 0.34).toFixed(1)} ${R.toFixed(1)} ${(-pitch * 0.34).toFixed(1)} ${(g * 1.12).toFixed(1)} 1"/></g>`;
-    }
-    const w = g * 3;
-    this.rings.innerHTML = `<svg width="${w}" height="${H + pitch * 2}" viewBox="${-w / 2} ${-H / 2 - pitch} ${w} ${H + pitch * 2}" style="left:${-w / 2}px;top:${-H / 2 - pitch}px" aria-hidden="true"><defs><linearGradient id="fbwire" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset=".45" stop-color="#b9bec4"/><stop offset="1" stop-color="#5b6168"/></linearGradient></defs>${s}</svg>`;
+    for (let i = 0; i < n; i++) s += `<g transform="translate(0 ${(-H / 2 + i * pitch).toFixed(1)})">${one}</g>`;
+    const w = g * 3, h = H + pitch * 2;
+    this.rings.innerHTML = `<svg viewBox="${-w / 2} ${-h / 2} ${w} ${h}" style="width:${w}px;height:${h}px;left:${-w / 2}px;top:${-h / 2}px" aria-hidden="true"><defs><linearGradient id="fbwire" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset=".45" stop-color="#b9bec4"/><stop offset="1" stop-color="#5b6168"/></linearGradient></defs>${s}</svg>`;
   }
 }

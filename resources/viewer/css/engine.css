@@ -28,12 +28,15 @@
 
 .fb-notebook .fb-paper { border-radius: 4px !important; }
 .fb-notebook .fb-gutter { opacity: .35; }
-.fb-rings { position: absolute; left: 0; top: 0; z-index: 4; pointer-events: none; }
-.fb-rings svg { position: absolute; overflow: visible; }
-.fb-rings .wire { fill: none; stroke: url(#fbwire); stroke-width: 2.6; stroke-linecap: round; filter: drop-shadow(0 1.5px 1px rgb(0 0 0 / .4)); }
+.fb-rings { position: absolute; left: 0; top: 0; z-index: 4; pointer-events: none; will-change: transform; }
+.fb-rings svg { position: absolute; overflow: visible; filter: drop-shadow(0 1.5px 1px rgb(0 0 0 / .38)); }
+.fb-rings .wire { fill: none; stroke: url(#fbwire); stroke-width: 2.4; stroke-linecap: round; }
 .fb-rings .hole { fill: #23262a; }
 .fb-rings .hole.l { opacity: var(--open, 1); }
 .fb-rings .hole.r { opacity: calc(1 - var(--closed, 0)); }
+.fb-rings .is-open { opacity: calc(var(--open, 1) * (1 - var(--closed, 0))); }
+.fb-rings .is-front { opacity: calc(1 - var(--open, 1)); }
+.fb-rings .is-back { opacity: var(--closed, 0); }
 
 .fb-css3d { position: absolute; inset: 0; z-index: 3; transform-style: preserve-3d; }
 .fb-css3d-sheet { position: absolute; transform-style: preserve-3d; will-change: transform; }
