@@ -1,0 +1,6 @@
+.hero-foot { display: grid !important; gap: 6px; padding: 0 20px 0 36px; }
+.hero-rule.fv { position: relative; inset: auto; overflow: visible; min-height: 46px; } .hero-rule .fv-ruler text { font-size: 11px; opacity: .8; }
+.hero-row { display: flex; align-items: center; justify-content: space-between; gap: 20px; min-height: 62px; } .hero-title { font-weight: 600; }
+.hero-stage .fv .fv-arrow { color: #fff; }
+@media (max-width: 1000px) { .hero-foot { padding: 0 14px; } }
+@media (max-width: 640px) { .effects span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }

@@ -16,6 +16,8 @@ const entries = {
   viewer: r('resources/viewer/main.js'),
   admin: r('resources/admin/main.jsx'),
   site: r('resources/site/main.js'),
+  hero: r('resources/site/hero.js'),
+  report: r('resources/site/report.js'),
   embed: r('resources/site/embed.js')
 };
 const existing = Object.fromEntries(Object.entries(entries).filter(([, f]) => fs.existsSync(f)));

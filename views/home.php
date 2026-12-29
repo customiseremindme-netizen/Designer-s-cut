@@ -18,7 +18,7 @@ $wa = preg_replace('/\D/', '', (string) App::setting('contact_whatsapp')); $mail
 </p>
 </div>
 <?php if ($d): ?>
-<div class="hero-book" id="hero" data-demos="<?= e(jenc(array_map(static fn ($x) => ['config' => $x['config'], 'tint' => $x['card']['tint'], 'title' => $x['card']['title'], 'by' => $x['by'], 'url' => $x['card']['url'], 'trim' => $x['card']['trim'], 'thumb' => $x['card']['thumb']], $demos))) ?>">
+<div class="hero-book" id="hero" data-engine="<?= asset('build/hero.js') ?>" data-engine-css="<?= asset('build/hero.css') ?>" data-demos="<?= e(jenc(array_map(static fn ($x) => ['config' => $x['config'], 'tint' => $x['card']['tint'], 'title' => $x['card']['title'], 'by' => $x['by'], 'url' => $x['card']['url'], 'trim' => $x['card']['trim'], 'thumb' => $x['card']['thumb']], $demos))) ?>">
 <div class="hero-stage"><img class="hero-still" src="<?= e($pages[0]['m']) ?>" alt="<?= e($d['card']['title']) ?>, cover" width="<?= $pages[0]['mw'] ?>" style="aspect-ratio:<?= $d['card']['ratio'] ?>"></div>
 <div class="hero-foot"></div>
 </div>
@@ -30,7 +30,7 @@ $wa = preg_replace('/\D/', '', (string) App::setting('contact_whatsapp')); $mail
 <h2>Everything a printed catalogue does, and the part it never could.</h2>
 
 <div class="demo is-loupe">
-<div class="demo-text"><h3>Sharp enough to read the glaze</h3><p>Pages are kept at print detail and load only when somebody looks closer. Pinch, scroll or tap to go in.</p></div>
+<div class="demo-text"><h3>Sharp enough for the small print</h3><p>Pages are kept at print detail and load only when somebody looks closer. Pinch, scroll or tap to go in.</p></div>
 <?php $lp = $pages[min(count($pages) - 1, 5)]; ?>
 <div class="loupe" data-large="<?= e($lp['l'] ?? $lp['m']) ?>"><img src="<?= e($lp['m']) ?>" alt="A page from <?= e($d['card']['title']) ?>" loading="lazy"><span class="loupe-glass" aria-hidden="true"></span></div>
 </div>

@@ -75,7 +75,10 @@ final class Front
         if ($first === 'embed.js') {
             Response::text((string) @file_get_contents(CUT_ROOT . '/public/assets/build/embed.js'), 'text/javascript', 3600);
         }
-        if (in_array($first, ['admin', 'login', 'invoice', 'report', 'q', 'oembed'], true)) {
+        if ($first === 'oembed') {
+            self::oembed();
+        }
+        if (in_array($first, ['admin', 'login', 'invoice', 'report', 'q'], true)) {
             Response::redirect(App::url($path) . self::qs());
         }
         if ($first === $a['handle']) {
@@ -221,7 +224,7 @@ final class Front
         $w = max(200, min(1600, (int) ($_GET['maxwidth'] ?? 900)));
         $h = (int) min($w / ($b['ratio'] * 2) + 110, (int) ($_GET['maxheight'] ?? 900) ?: 900);
         header('Access-Control-Allow-Origin: *');
-        Response::text(jenc(['version' => '1.0', 'type' => 'rich', 'provider_name' => Accounts::has($a, 'unbranded') ? $a['name'] : App::name(), 'provider_url' => Accounts::url($a), 'title' => $b['title'], 'author_name' => $a['name'], 'thumbnail_url' => App::url('/media/' . $b['token'] . '/og.jpg'), 'thumbnail_width' => 1200, 'thumbnail_height' => 630, 'width' => $w, 'height' => $h, 'html' => '<iframe src="' . e(Books::url($b, $a)) . '?embed=1" title="' . e($b['title']) . '" width="' . $w . '" height="' . $h . '" style="border:0" allow="fullscreen; clipboard-write" allowfullscreen loading="lazy"></iframe>']), 'application/json', 3600);
+        Response::text(jenc(['version' => '1.0', 'type' => 'rich', 'provider_name' => Accounts::has($a, 'unbranded') ? $a['name'] : App::name(), 'provider_url' => Accounts::url($a), 'title' => $b['title'], 'author_name' => $a['name'], 'thumbnail_url' => App::url('/media/' . $b['token'] . '/og.jpg'), 'thumbnail_width' => 1200, 'thumbnail_height' => 630, 'cover_url' => App::url(Books::thumb($b, 'm')), 'width' => $w, 'height' => $h, 'html' => '<iframe src="' . e(Books::url($b, $a)) . '?embed=1" title="' . e($b['title']) . '" width="' . $w . '" height="' . $h . '" style="border:0" allow="fullscreen; clipboard-write" allowfullscreen loading="lazy"></iframe>']), 'application/json', 3600);
     }
 
     private static function sitemap(?array $only = null): never

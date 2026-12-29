@@ -35,7 +35,9 @@ export class Viewer {
   constructor(root, data) {
     this.root = root; this.data = data;
     this.book = data.book; this.brand = data.brand || {};
-    this.embedded = !!data.embedded;
+    this.embedded = !!data.embedded; // inside a frame on another page
+    this.inline = !!data.inline;     // part of a longer page: leave its keys, scrolling and address alone
+    this.off = new AbortController();
     this.reduced = reducedMotion();
     this.t = translator(data.strings);
     root.classList.add('fv');
@@ -118,7 +120,7 @@ export class Viewer {
     this.keys(); this.watch(); this.reveal();
     if (!this.gate.check('start', 0)) this.root.classList.add('is-gated');
     if (this.settings.autoplay.on) this.play(true);
-    this.post('ready', { pages: book.pages.length });
+    this.post('ready', { pages: book.pages.length, ratio: book.ratio, spread: this.settings.layout !== 'single' && !/coverflow|cards|scroll/.test(this.settings.effect) });
   }
 
   index() {
@@ -134,7 +136,7 @@ export class Viewer {
     await Promise.race([wait, new Promise((r) => setTimeout(r, 4000))]);
     clearTimeout(slow);
     this.root.classList.remove('is-loading'); this.root.classList.add('is-ready');
-    if (this.settings.hint && !this.embedded && !this.reduced && this.pos === 0) this.hintTimer = setTimeout(() => { if (!this.used) this.hint(); }, 1400);
+    if (this.settings.hint && !this.embedded && !this.inline && !this.reduced && this.pos === 0) this.hintTimer = setTimeout(() => { if (!this.used) this.hint(); }, 1400);
   }
 
   /** Lift the corner of the cover once, to show that it turns. */
@@ -364,6 +366,7 @@ export class Viewer {
   keys() {
     addEventListener('keydown', (e) => {
       if (e.defaultPrevented || e.target.closest?.('input,textarea,select,dialog,[contenteditable]')) return;
+      if (this.inline && !this.root.contains(e.target)) return;
       const c = this.settings.controls, k = e.key, mod = e.ctrlKey || e.metaKey;
       if (mod && k.toLowerCase() === 'f' && c.search !== false && this.data.text && !this.embedded) { e.preventDefault(); if (this.panels.name !== 'search') this.open('search'); return; }
       if (mod || e.altKey) return;
@@ -374,21 +377,26 @@ export class Viewer {
         Home: () => this.goTo(1), End: () => this.goTo(this.book.pages.length),
         '+': () => c.zoom !== false && this.stage.zoomBy(1.4), '=': () => c.zoom !== false && this.stage.zoomBy(1.4), '-': () => c.zoom !== false && this.stage.zoomBy(1 / 1.4), 0: () => this.stage.zoomTo(1),
         '/': () => c.search !== false && this.data.text && this.open('search'), f: () => this.canFull && c.fullscreen !== false && this.toggleFull(), p: () => c.thumbs !== false && this.open('pages'), c: () => c.contents !== false && this.book.outline.length && this.open('contents'),
-        Escape: () => { if (this.panels.name) this.panels.close(); else if (this.stage.zoomed) this.stage.zoomTo(1); else return false; }
+        Escape: () => { if (this.panels.name) this.panels.close(); else if (this.stage.zoomed) this.stage.zoomTo(1); else { this.post('escape'); return false; } }
       }[k.length === 1 ? k.toLowerCase() : k];
       if (go && go() !== false) e.preventDefault();
-    });
+    }, { signal: this.off.signal });
   }
 
   watch() {
     let w = 0, t;
-    new ResizeObserver(() => { const n = this.root.clientWidth + 'x' + this.root.clientHeight; if (n === w) return; w = n; clearTimeout(t); this.fitTools(); this.measure(false); this.stage.resize(); }).observe(this.root);
-    for (const e of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(e, () => { this.refreshTool('full'); this.root.classList.toggle('is-full', this.isFull); this.wakeChrome(); });
+    const { signal } = this.off;
+    this.sizes = new ResizeObserver(() => { const n = this.root.clientWidth + 'x' + this.root.clientHeight; if (n === w) return; w = n; clearTimeout(t); this.fitTools(); this.measure(false); this.stage.resize(); });
+    this.sizes.observe(this.root);
+    for (const e of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(e, () => { this.refreshTool('full'); this.root.classList.toggle('is-full', this.isFull); this.wakeChrome(); }, { signal });
     this.root.addEventListener('pointermove', () => this.wakeChrome(), { passive: true });
     this.root.addEventListener('pointerdown', () => { this.used = true; this.clearHint(); this.sound.ready?.(); }, { passive: true });
-    if (this.settings.deepLink !== false) addEventListener('hashchange', () => { const m = location.hash.match(/page=(\d+)/); if (m && !this.pages.includes(+m[1])) this.goTo(+m[1]); });
-    addEventListener('message', (e) => this.message(e));
+    if (this.settings.deepLink !== false) addEventListener('hashchange', () => { const m = location.hash.match(/page=(\d+)/); if (m && !this.pages.includes(+m[1])) this.goTo(+m[1]); }, { signal });
+    addEventListener('message', (e) => this.message(e), { signal });
   }
+
+  /** Take the viewer off the page again. */
+  destroy() { this.off.abort(); this.sizes?.disconnect(); this.play(false); clearTimeout(this.hintTimer); clearTimeout(this.idle); this.stage?.engine?.unmount(); this.root.remove(); }
   /** In full screen the controls step back while you read. */
   wakeChrome() { this.root.classList.remove('is-idle'); clearTimeout(this.idle); if (this.isFull) this.idle = setTimeout(() => { if (!this.panels.name) this.root.classList.add('is-idle'); }, 2600); }
 
