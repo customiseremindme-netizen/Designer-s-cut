@@ -7,14 +7,15 @@ $pages = $d['config']['book']['pages'] ?? [];
 echo View::render('parts/head', ['title' => App::name() . ': ' . App::setting('tagline'), 'ga' => $ga, 'px' => $px, 'body' => 'is-home', 'preload' => $pages[0]['m'] ?? null, 'share' => $d ? preg_replace('#[^/]+$#', 'og.jpg', $pages[0]['m']) : null]);
 $wa = preg_replace('/\D/', '', (string) App::setting('contact_whatsapp')); $mail = App::setting('contact_email');
 ?>
-<section class="hero mat"<?= $d ? ' style="--mat:' . e($d['card']['tint'] ?: '#0f4d3f') . '"' : '' ?>>
-<div class="mat-rule" aria-hidden="true"><?php for ($i = 1; $i < 40; $i++): ?><i><?= $i ?></i><?php endfor ?></div>
+<?php $mat = $d['card']['tint'] ?? '' ?: '#0f4d3f'; $on = mat_ink($mat, $d['config']['brand']['accent'] ?? ''); ?>
+<section class="hero mat" style="--mat:<?= e($mat) ?>;--mat-ink:<?= e($on) ?>;--mat-on:<?= ink_on($on) ?>">
+<div class="mat-rule" aria-hidden="true"><?php for ($i = 1; $i < 24; $i++): ?><i style="left:<?= $i * 120 ?>px"><?= $i ?></i><?php endfor ?></div>
 <div class="hero-text">
 <h1><?= $t('hero_title') ?></h1>
 <p class="lead"><?= $t('hero_text') ?></p>
 <p class="acts">
-<?php if (App::setting('signup') !== 'closed'): ?><a class="btn is-light" href="/signup"><?= $t('hero_cta') ?></a><?php elseif ($wa || $mail): ?><a class="btn is-light" href="#send"><?= $t('hero_cta') ?></a><?php endif ?>
-<?php if (App::setting('show_library')): ?><a class="link is-light" href="/library"><?= $t('hero_second') ?></a><?php endif ?>
+<?php if (App::setting('signup') !== 'closed'): ?><a class="btn" href="/signup"><?= $t('hero_cta') ?></a><?php elseif ($wa || $mail): ?><a class="btn" href="#send"><?= $t('hero_cta') ?></a><?php endif ?>
+<?php if (App::setting('show_library')): ?><a class="link" href="/library"><?= $t('hero_second') ?></a><?php endif ?>
 </p>
 </div>
 <?php if ($d): ?>
@@ -60,7 +61,7 @@ $wa = preg_replace('/\D/', '', (string) App::setting('contact_whatsapp')); $mail
 <?php if (count($shelf) > 1): ?>
 <section class="row-shelf">
 <div class="row-head"><h2><?= $t('library_title') ?></h2><a class="link" href="/library">See all</a></div>
-<div class="shelf-line"><?php foreach ($shelf as $c) { echo View::render('parts/cover', ['c' => $c, 'from' => 'library']); } ?></div>
+<div class="shelf-line" style="<?= row_size($shelf) ?>"><?php foreach ($shelf as $c) { echo View::render('parts/cover', ['c' => $c, 'from' => 'library']); } ?></div>
 </section>
 <?php endif ?>
 

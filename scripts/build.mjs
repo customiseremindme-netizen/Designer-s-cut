@@ -26,7 +26,7 @@ const options = {
   entryPoints: existing, bundle: true, minify: !watch, sourcemap: watch ? 'inline' : false,
   target: ['es2020', 'chrome90', 'safari15', 'firefox100'], outdir: out, legalComments: 'none', logLevel: 'info',
   jsx: 'automatic', jsxImportSource: 'preact', format: 'iife',
-  loader: { '.svg': 'text' }, external: ['/assets/*'], define: { __DEV__: String(watch) }
+  loader: { '.svg': 'text' }, external: ['/assets/*'], define: { __DEV__: String(watch), __PDFJS__: JSON.stringify(JSON.parse(fs.readFileSync(r('node_modules/pdfjs-dist/package.json'), 'utf8')).version) }
 };
 
 /** pdf.js, copied beside the bundles and loaded only when a PDF is converted. */

@@ -89,16 +89,36 @@ function icon(string $name): string
     return $cache[$name];
 }
 
-/** Black or white, whichever reads better on the given colour. */
-function ink_on(string $hex): string
+/** Relative luminance of a colour, 0 to 1. */
+function luminance(string $hex): float
 {
     if (sscanf($hex, '#%2x%2x%2x', $r, $g, $b) !== 3) {
-        return '#ffffff';
+        return 0;
     }
     $l = 0;
     foreach ([[$r, 0.2126], [$g, 0.7152], [$b, 0.0722]] as [$v, $w]) {
         $v /= 255;
         $l += $w * ($v <= 0.04045 ? $v / 12.92 : (($v + 0.055) / 1.055) ** 2.4);
     }
-    return $l > 0.36 ? '#10201b' : '#ffffff';
+    return $l;
+}
+
+/** Text colour for a button or panel in the given colour, whichever reads better. */
+function ink_on(string $hex): string
+{
+    return luminance($hex) > 0.2 ? '#10201b' : '#ffffff';
+}
+
+/** Text colour for the mat: the brand's own colour when it is readable there, else dark or white. */
+function mat_ink(string $mat, string $accent = ''): string
+{
+    [$a, $b] = [luminance($mat), luminance($accent)];
+    return $accent !== '' && (max($a, $b) + 0.05) / (min($a, $b) + 0.05) >= 4.5 ? $accent : ink_on($mat);
+}
+
+/** Lets a row of covers grow until it fills the line: how many there are and their widths added up, in mm. */
+function row_size(array $cards): string
+{
+    $w = array_sum(array_map(static fn ($c) => $c['trim'][0] ?? 210, $cards));
+    return '--n:' . count($cards) . ';--sum:' . max(1, round($w));
 }
