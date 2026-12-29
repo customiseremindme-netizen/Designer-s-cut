@@ -1,0 +1,24 @@
+{
+  "name": "designers-cut",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Digital catalogue and flipbook hosting platform. Node is only used to build front-end assets; the server needs PHP alone.",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "icons": "node scripts/icons.mjs",
+    "watch": "node scripts/build.mjs --watch",
+    "serve": "php -S 127.0.0.1:8080 -t public scripts/dev-router.php",
+    "test": "node tests/run.mjs"
+  },
+  "devDependencies": {
+    "@fontsource-variable/mona-sans": "^6.0.1",
+    "@phosphor-icons/core": "^2.1.1",
+    "@preact/signals": "^2.12.0",
+    "esbuild": "^0.28.2",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^6.5.438",
+    "preact": "^11.3.0",
+    "qrcode-generator": "^2.0.4"
+  }
+}

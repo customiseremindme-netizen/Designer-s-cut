@@ -1,0 +1,8 @@
+/node_modules/
+/storage/
+/public/media/
+/tests/.tmp/
+/tests/out/
+.env
+.DS_Store
+*.log
