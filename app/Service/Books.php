@@ -515,7 +515,7 @@ final class Books
     }
 
     /** The original PDF arrives in pieces, so size limits on shared hosting do not matter. */
-    public static function storeSource(array $b, array $a, int $index, int $total, string $chunk): void
+    public static function storeSource(array $b, array $a, int $index, int $total, string $chunk, bool $done = false): void
     {
         if ($index < 0 || $total < 1 || $total > 400 || $index >= $total) {
             throw new HttpError(400);
@@ -535,7 +535,13 @@ final class Books
         }
         file_put_contents($f, $chunk, FILE_APPEND | LOCK_EX);
         if ($index === $total - 1) {
-            Accounts::room($a, 'storage', (int) ceil((filesize($f) - $b['source_size']) / 1048576));
+            clearstatcache(true, $f);
+            $size = (int) filesize($f);
+            Accounts::room($a, 'storage', (int) ceil(($size - $b['source_size']) / 1048576));
+            if ($done) {
+                rename($f, substr($f, 0, -4));
+                App::db()->update('books', ['source_size' => $size, 'bytes' => max(0, $b['bytes'] - $b['source_size']) + $size], 'id=?', [$b['id']]);
+            }
         }
     }
 
@@ -641,7 +647,7 @@ final class Books
     /** Short form for lists in the admin panel and on public shelves. */
     public static function card(array $b, array $a): array
     {
-        return ['uid' => $b['uid'], 'slug' => $b['slug'], 'title' => $b['title'], 'status' => self::phase($b), 'visibility' => $b['visibility'], 'pages' => (int) $b['page_count'], 'ratio' => (float) $b['ratio'], 'trim' => $b['trim_w'] ? [(float) $b['trim_w'], (float) $b['trim_h']] : null, 'thumb' => self::thumb($b), 'cover' => self::thumb($b, 'm'), 'tint' => $b['tint'], 'views' => (int) $b['views'], 'listed' => (bool) (int) $b['listed'], 'sample' => (bool) (int) $b['sample'], 'url' => self::url($b, $a), 'created_at' => (int) $b['created_at'], 'updated_at' => (int) $b['updated_at']];
+        return ['uid' => $b['uid'], 'slug' => $b['slug'], 'title' => $b['title'], 'status' => self::phase($b), 'visibility' => $b['visibility'], 'pages' => (int) $b['page_count'], 'ratio' => (float) $b['ratio'], 'trim' => $b['trim_w'] ? [(float) $b['trim_w'], (float) $b['trim_h']] : null, 'thumb' => self::thumb($b), 'cover' => self::thumb($b, 'm'), 'tint' => $b['tint'], 'views' => (int) $b['views'], 'listed' => (bool) (int) $b['listed'], 'sample' => (bool) (int) $b['sample'], 'pdf' => (int) $b['source_size'] > 0, 'url' => self::url($b, $a), 'created_at' => (int) $b['created_at'], 'updated_at' => (int) $b['updated_at']];
     }
 
     /** Listed, live catalogues of one customer. */

@@ -23,7 +23,6 @@ final class Defaults
         'credit_text' => '',              // empty: "Made with {site name}"
         'grace_days' => 7,
         'lapse' => 'pause',               // pause | brand: what happens to catalogues after the grace period
-        'default_plan' => 0,
         'mail_driver' => 'php',           // php | smtp | off
         'mail_from' => '',
         'mail_name' => '',
@@ -60,7 +59,7 @@ final class Defaults
         'effect' => ['magazine', 'book', 'album', 'notebook', 'slider', 'coverflow', 'cards', 'scroll'],
         'layout' => ['auto', 'single', 'double'], 'direction' => ['ltr', 'rtl'], 'tone' => ['auto', 'light', 'dark'],
         'panel' => ['auto', 'light', 'dark'], 'toolbar' => ['split', 'bottom', 'minimal', 'none'],
-        'wheel' => ['turn', 'zoom', 'page'], 'clickTurn' => ['edges', 'none'],
+        'wheel' => ['turn', 'zoom', 'none'], 'clickTurn' => ['edges', 'page'],
         'background.type' => ['color', 'gradient', 'image', 'pattern'], 'background.fit' => ['cover', 'tile'], 'background.pattern' => ['mat', 'dots', 'linen', 'spot'],
     ];
     public const RANGES = ['speed' => [300, 2000], 'shading' => [0, 1.6], 'corners' => [0, 40], 'shadow' => [0, 1.6], 'maxZoom' => [1.5, 8], 'start' => [1, 5000], 'background.angle' => [0, 360], 'background.blur' => [0, 60], 'background.dim' => [0, 0.9], 'sound.volume' => [0, 1], 'autoplay.seconds' => [2, 60]];

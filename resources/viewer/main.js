@@ -1,3 +1,4 @@
+import { luminance, inkOn } from '../shared/color.js';
 import './css/engine.css';
 import './css/viewer.css';
 import { ImageStore } from './engine/images.js';
@@ -23,13 +24,7 @@ const DEFAULTS = {
 };
 const merge = (a, b) => { const o = { ...a }; for (const [k, v] of Object.entries(b || {})) o[k] = v && typeof v === 'object' && !Array.isArray(v) && typeof o[k] === 'object' ? { ...o[k], ...v } : v; return o; };
 
-export function luminance(hex) {
-  const m = String(hex || '').match(/^#?([\da-f]{2})([\da-f]{2})([\da-f]{2})/i);
-  if (!m) return 0.5;
-  const [r, g, b] = m.slice(1).map((x) => { const v = parseInt(x, 16) / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-export const inkOn = (hex) => (luminance(hex) > 0.2 ? '#10201b' : '#ffffff');
+export { luminance, inkOn };
 
 export class Viewer {
   constructor(root, data) {

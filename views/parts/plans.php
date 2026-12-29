@@ -17,7 +17,7 @@ $more = $prev && !array_diff($prev['features'], $p['features']) ? array_diff($p[
 <?php if ($open): ?><a class="btn<?= $p['highlight'] ? '' : ' is-quiet' ?>" href="/signup?plan=<?= e($p['uid']) ?>"><?= $p['trial_days'] && $p['monthly'] ? 'Try it for ' . $p['trial_days'] . ' days' : 'Choose ' . e($p['name']) ?></a><?php endif ?>
 <ul>
 <li><?= $l['books'] === null ? 'Unlimited flipbooks' : $l['books'] . ' flipbook' . ($l['books'] === 1 ? '' : 's') ?></li>
-<li><?= $l['pages'] === null ? 'Any number of pages' : 'Up to ' . $l['pages'] . ' pages each' ?></li>
+<li><?= $l['pages'] === null ? 'Any number of pages' : 'Up to ' . number_format($l['pages']) . ' pages each' ?></li>
 <li><?= $size($l['storage']) ?></li>
 <li><?= $l['members'] === null ? 'Any number of people' : ($l['members'] === 1 ? '1 person' : $l['members'] . ' people') ?></li>
 <?php if ($more !== null): ?></ul><p class="plan-plus">Everything in <?= e($prev['name']) ?><?= $more ? ', plus' : '' ?></p><ul><?php endif ?>

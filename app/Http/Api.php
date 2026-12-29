@@ -152,7 +152,16 @@ final class Api
     private static function mine(string $uid): array
     {
         $a = Auth::account();
-        return [Books::byUid($uid, $a['id']), $a];
+        try {
+            return [Books::byUid($uid, $a['id']), $a];
+        } catch (HttpError $e) {
+            // A link into another workspace this person can open: name it, so the panel can go there.
+            $o = App::db()->one('SELECT a.id, a.uid FROM books b JOIN accounts a ON a.id=b.account_id WHERE b.uid=?', [$uid]);
+            if ($o && (Auth::isStaff() || App::db()->val('SELECT 1 FROM members WHERE account_id=? AND user_id=?', [(int) $o['id'], (int) Auth::require()['id']]))) {
+                throw new HttpError(404, $e->getMessage(), ['workspace' => $o['uid']]);
+            }
+            throw $e;
+        }
     }
 
     private static function bookOut(array $b, array $a): array
@@ -216,10 +225,11 @@ final class Api
         return self::bookOut(Books::arrange($b, $a, Request::body()), $a);
     }
 
+    /** Pieces of the original PDF. With done=1 the last one makes it the stored original straight away. */
     private static function bookSource(string $uid): void
     {
         [$b, $a] = self::mine($uid);
-        Books::storeSource($b, $a, (int) ($_GET['i'] ?? -1), (int) ($_GET['of'] ?? 0), Request::raw(16777216));
+        Books::storeSource($b, $a, (int) ($_GET['i'] ?? -1), (int) ($_GET['of'] ?? 0), Request::raw(16777216), !empty($_GET['done']));
     }
 
     private static function bookSourceGet(string $uid): never

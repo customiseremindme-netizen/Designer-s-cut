@@ -81,7 +81,7 @@ final class Setup
         }
         App::writeConfig(['url' => Request::origin(), 'key' => bin2hex(random_bytes(32)), 'db' => $db, 'static_media' => true, 'installed' => date('c')]);
         try {
-            App::saveSettings(['name' => $v['site'] ?: Defaults::SETTINGS['name'], 'contact_email' => $email, 'mail_from' => $email]);
+            App::saveSettings(['name' => $v['site'] ?: Defaults::SETTINGS['name'], 'mail_from' => $email]);
             $d = App::db();
             foreach (Defaults::PLANS as $i => $p) {
                 $d->insert('plans', ['uid' => Crypto::id(10), 'limits' => jenc($p['limits']), 'features' => jenc($p['features']), 'position' => $i + 1, 'remote' => '{}', 'created_at' => time()] + $p);

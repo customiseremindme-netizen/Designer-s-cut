@@ -477,7 +477,7 @@ final class Front
             }
             self::flipbook($b, $a, true);
         }
-        Response::guard("'self'", ['https://checkout.razorpay.com'], ['connect' => ['https://api.razorpay.com', 'https://lumberjack.razorpay.com']]);
+        Response::guard("'self'", ["'wasm-unsafe-eval'", 'https://checkout.razorpay.com'], ['connect' => ['https://api.razorpay.com', 'https://lumberjack.razorpay.com']]);
         header('X-Robots-Tag: noindex');
         View::page('admin', ['csrf' => Auth::csrf()]);
     }

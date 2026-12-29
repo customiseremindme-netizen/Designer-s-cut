@@ -13,7 +13,8 @@ clipboard-text list-plus plus minus image images video-camera music-notes play-c
 house book-open book-open-text books book-bookmark upload-simple cloud-arrow-up users users-three user user-circle user-plus chart-line-up chart-bar tray gear gear-six sign-out trash pencil-simple warning warning-circle credit-card receipt
 palette sliders-horizontal cursor-click cursor-text file-pdf files file-text file-plus arrows-clockwise arrow-counter-clockwise arrow-clockwise clock calendar-blank storefront buildings key shield-check database hard-drives paint-brush desktop device-mobile
 funnel sort-ascending export star folder-simple text-t text-aa square frame-corners browser cards slideshow notebook scroll columns rectangle map-pin megaphone question lightning seal-check translate invoice bank currency-inr money bell circle-notch
-hash percent at list magic-wand crop scissors swap timer stack identification-card toggle-right rows moon sun keyboard hand-tap arrows-out-line-horizontal bookmark-simple`.split(/\s+/).filter(Boolean);
+hash percent at list magic-wand crop scissors swap timer stack identification-card toggle-right rows moon sun keyboard hand-tap arrows-out-line-horizontal bookmark-simple
+paper-plane-tilt selection-plus copy-simple cursor pencil-line text-align-left arrow-u-up-left arrow-u-up-right sparkle file-html device-tablet-speaker`.split(/\s+/).filter(Boolean);
 const fill = `play pause star check-circle warning-circle whatsapp-logo lock-simple seal-check circle`.split(/\s+/);
 const name = (s, p = 'i') => p + s.split('-').map((w) => w[0].toUpperCase() + w.slice(1)).join('');
 const missing = [];

@@ -1,11 +1,13 @@
 {
+  "admin.css": "0b10d24ee8",
+  "admin.js": "5ed5a8dfc6",
   "embed.js": "ce0f8fac41",
-  "hero.css": "9bd577ebe0",
-  "hero.js": "6c3e977e86",
-  "report.css": "afb89397dd",
-  "report.js": "be9b5c6e1b",
-  "site.css": "ba01b10454",
+  "hero.css": "0631fb238e",
+  "hero.js": "198dfea982",
+  "report.css": "2af9cd5882",
+  "report.js": "3f556cb5f5",
+  "site.css": "ca8a26a64e",
   "site.js": "fa74d9a2f7",
-  "viewer.css": "190099026e",
-  "viewer.js": "397222b9bc"
+  "viewer.css": "7c00b21e81",
+  "viewer.js": "e942cd2741"
 }

@@ -103,7 +103,9 @@ void main(){
   float a = (1.0 - vis) * u_strength;
   if (u_soft > 0.0) {
     vec2 d = max(u_page.xy - v_p, v_p - u_page.zw);
-    a *= (1.0 - smoothstep(-u_soft, u_soft, d.x)) * (1.0 - smoothstep(-u_soft, u_soft, d.y));
+    // Close to the fold the page touches the table, so its shadow ends with the page. Further out it spreads.
+    float sy = mix(1.5, u_soft, smoothstep(0.0, u_soft * 1.6, abs(v_p.x)));
+    a *= (1.0 - smoothstep(-u_soft, u_soft, d.x)) * (1.0 - smoothstep(-sy, sy, d.y));
   }
   a += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 160.0 * step(0.004, a);
   o = vec4(0.0, 0.0, 0.0, clamp(a, 0.0, 1.0));
