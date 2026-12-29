@@ -1,0 +1,2 @@
+<?php /* The logo mark: a page with its corner cut, and the offcut. */ $s = (int) ($size ?? 32); $accent = \Cut\Core\App::installed() ? \Cut\Core\App::setting('accent') : '#0f4d3f'; ?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="<?= $s ?>" height="<?= $s ?>" aria-hidden="true"><path d="M5 4h13.2L27 12.8V28H5z" fill="<?= e($accent) ?>"/><path d="M21.6 4H27v5.4z" fill="#f2d64b"/></svg>

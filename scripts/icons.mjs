@@ -27,4 +27,8 @@ for (const n of [...new Set(regular)]) add(name(n), path.join(dir, 'regular', n 
 for (const n of fill) add(name(n, 'f'), path.join(dir, 'fill', n + '-fill.svg'));
 if (missing.length) { console.error('Unknown icons: ' + missing.join(', ')); process.exit(1); }
 fs.writeFileSync(path.join(root, 'resources/shared/icons.js'), out);
+// A few icons as files, for pages the server renders.
+const files = path.join(root, 'public/assets/icons');
+fs.mkdirSync(files, { recursive: true });
+for (const n of ['lock-simple', 'whatsapp-logo', 'globe-hemisphere-west', 'envelope-simple', 'printer']) fs.writeFileSync(path.join(files, n + '.svg'), fs.readFileSync(path.join(dir, 'regular', n + '.svg'), 'utf8').replace(/<svg[^>]*>/, '<svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true">'));
 console.log(`icons.js: ${(out.length / 1024).toFixed(1)} KB source`);
