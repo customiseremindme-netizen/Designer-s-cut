@@ -16,19 +16,56 @@ final class Schema
         $at = (int) json_decode((string) $db->val("SELECT value FROM settings WHERE name='schema'"), true);
         for ($v = $at + 1; $v <= self::VERSION; $v++) {
             foreach (self::{'v' . $v}() as $sql) {
-                $db->q(self::dialect($sql, $my) . (str_starts_with($sql, 'CREATE TABLE') ? $end : ''));
+                try {
+                    $db->q(self::dialect($sql, $my) . (str_starts_with($sql, 'CREATE TABLE') ? $end : ''));
+                } catch (\PDOException $x) {
+                    // An interrupted update, or an older backup in newer tables: the column is there already.
+                    if (!str_contains($sql, 'ADD COLUMN') || stripos($x->getMessage(), 'duplicate column') === false) {
+                        throw $x;
+                    }
+                }
             }
             $db->upsert('settings', ['name' => 'schema'], ['value' => (string) $v]);
         }
     }
 
-    public static function current(DB $db): bool
+    /** The version is one of the settings, which every page reads anyway. So a restored backup is noticed too. */
+    public static function current(): bool
     {
         try {
-            return (int) json_decode((string) $db->val("SELECT value FROM settings WHERE name='schema'"), true) >= self::VERSION;
-        } catch (\Throwable) {
-            return false;
+            return (int) App::setting('schema') >= self::VERSION;
+        } catch (\PDOException) {
+            return false; // Nothing in the database yet
         }
+    }
+
+    /** One visitor brings the database up to date while the others wait. */
+    public static function upgrade(): void
+    {
+        $lock = fopen(App::dataDir('cache') . '/upgrade.lock', 'c');
+        flock($lock, LOCK_EX);
+        App::saveSettings([]); // Reads them again
+        if (!self::current()) {
+            self::migrate(App::db());
+            App::saveSettings([]);
+        }
+        flock($lock, LOCK_UN);
+    }
+
+    public static function drop(DB $db): void
+    {
+        $db->q('SET FOREIGN_KEY_CHECKS=0');
+        foreach (self::tables() as $t) {
+            $db->q("DROP TABLE IF EXISTS `$t`");
+        }
+        $db->q('SET FOREIGN_KEY_CHECKS=1');
+    }
+
+    /** @return string[] */
+    public static function tables(): array
+    {
+        preg_match_all('/CREATE TABLE (\w+)/', implode("\n", self::v1()), $m);
+        return ['settings', ...$m[1]];
     }
 
     private static function dialect(string $sql, bool $my): string

@@ -70,12 +70,8 @@ final class Kernel
         if (str_starts_with($path, '/media/')) {
             \Cut\Service\Media::serve(substr($path, 7));
         }
-        $mark = App::dataDir('cache') . '/schema-' . Schema::VERSION;
-        if (!is_file($mark)) {
-            if (!Schema::current(App::db())) {
-                Schema::migrate(App::db());
-            }
-            touch($mark);
+        if (!Schema::current()) {
+            Schema::upgrade();
         }
         if ($path === '/install') {
             Response::redirect('/admin');

@@ -70,8 +70,8 @@ final class Setup
             : ['driver' => 'sqlite', 'path' => App::dataDir() . '/app.sqlite'];
         try {
             $c = DB::connect($db);
-            if ($c->driver === 'mysql' && Schema::current($c)) {
-                throw new HttpError(422, 'That database already holds an installation. Use an empty one', ['field' => 'db']);
+            if ($c->driver === 'mysql' && $c->all('SHOW TABLES')) {
+                throw new HttpError(422, 'That database is not empty. Create a new one for this website', ['field' => 'db']);
             }
             Schema::migrate($c);
             if ($c->driver === 'sqlite') {
@@ -96,9 +96,7 @@ final class Setup
             $d->update('users', ['platform' => 'owner', 'verified' => 1, 'password' => password_hash($password, PASSWORD_DEFAULT)], 'id=?', [(int) $u['id']]);
         } catch (\Throwable $x) {
             @unlink(App::dataDir() . '/config.php');
-            if ($db['driver'] === 'sqlite') {
-                @unlink($db['path']);
-            }
+            $db['driver'] === 'sqlite' ? @unlink($db['path']) : Schema::drop($c); // So that the next try starts afresh
             throw $x;
         }
         Auth::login($d->one('SELECT * FROM users WHERE id=?', [(int) $u['id']]));

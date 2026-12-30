@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace Cut\Http;
 
-use Cut\Core\{App, Auth, Crypto, Defaults, HttpError, Mailer, Request, Response, Text, Throttle};
+use Cut\Core\{App, Auth, Crypto, Defaults, HttpError, Mailer, Request, Response, Schema, Text, Throttle};
 use Cut\Service\{Accounts, Billing, Books, Exporter, Hotspots, Leads, Media, Notices, Razorpay, Samples, Shelves, Stats, Upkeep};
 
 /** JSON for the admin panel. Every write needs the session's CSRF token. */
@@ -885,11 +885,18 @@ final class Api
             $name = 'backup-' . date('Y-m-d') . '.sqlite';
         } else {
             $f = fopen($tmp, 'w');
+            // Import it with phpMyAdmin, into an empty database or an installed one. It replaces what is there.
+            fwrite($f, "SET NAMES utf8mb4;\nSET FOREIGN_KEY_CHECKS=0;\n");
+            foreach (Schema::tables() as $t) {
+                fwrite($f, preg_replace('/^CREATE TABLE/', 'CREATE TABLE IF NOT EXISTS', $db->one("SHOW CREATE TABLE `$t`")['Create Table']) . ";\n");
+            }
             foreach (['settings', 'accounts', 'users', 'members', 'plans', 'subscriptions', 'payments', 'books', 'pages', 'hotspots', 'slugs', 'handles', 'shelves', 'shelf_books', 'leads', 'visits', 'page_stats', 'event_stats', 'assets', 'activity'] as $t) {
+                fwrite($f, "DELETE FROM `$t`;\n");
                 foreach ($db->q("SELECT * FROM $t") as $r) {
                     fwrite($f, "INSERT INTO `$t` (`" . implode('`,`', array_keys($r)) . '`) VALUES (' . implode(',', array_map(static fn ($v) => $v === null ? 'NULL' : $db->pdo->quote(txt($v)), $r)) . ");\n");
                 }
             }
+            fwrite($f, "SET FOREIGN_KEY_CHECKS=1;\n");
             fclose($f);
             $name = 'backup-' . date('Y-m-d') . '.sql';
         }

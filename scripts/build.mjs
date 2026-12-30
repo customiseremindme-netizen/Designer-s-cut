@@ -51,6 +51,14 @@ async function vendorPdf() {
   for (const f of fs.readdirSync(path.join(src, 'wasm'))) if (!/quickjs|QUICKJS/i.test(f)) fs.copyFileSync(path.join(src, 'wasm', f), path.join(dst, 'wasm', f));
 }
 
+/** Licence texts of everything that ends up in the browser. */
+function licences() {
+  const parts = [['Mona Sans (font)', '@fontsource-variable/mona-sans'], ['Phosphor Icons', '@phosphor-icons/core'], ['Preact', 'preact'], ['Preact Signals', '@preact/signals'], ['pdf.js, see also /assets/pdf', 'pdfjs-dist']];
+  const text = parts.map(([name, dir]) => `${name}\n${'='.repeat(name.length)}\n\n${fs.readFileSync(r('node_modules', dir, 'LICENSE'), 'utf8').trim()}\n`);
+  const qr = 'qrcode-generator'; text.push(`${qr}\n${'='.repeat(qr.length)}\n\nQR Code Generator for JavaScript, Copyright (c) 2009 Kazuhiko Arase, http://www.d-project.com/\nLicensed under the MIT license: http://www.opensource.org/licenses/mit-license.php\nThe word "QR Code" is registered trademark of DENSO WAVE INCORPORATED.\n`);
+  fs.writeFileSync(r('public/assets/LICENSES.txt'), 'Open-source parts used on this website and their licences.\n\n' + text.join('\n\n'));
+}
+
 function manifest() {
   const m = {};
   for (const f of fs.readdirSync(out)) if (/\.(js|css)$/.test(f)) m[f] = createHash('sha1').update(fs.readFileSync(path.join(out, f))).digest('hex').slice(0, 10);
@@ -65,4 +73,5 @@ if (watch) {
 } else {
   await build(options);
   manifest();
+  licences();
 }
