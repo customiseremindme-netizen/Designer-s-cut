@@ -17,6 +17,15 @@ foot.append(rule, h('div.hero-row', {}, demos.length > 1 ? picks : h('p.hero-tit
 
 function ruler() { rule.replaceChildren(); view.ruler = new Ruler(view); rule.append(view.ruler.el); view.ruler.draw(); }
 
+/** Leafs from the cover to page 4 by itself, and stops at the first touch. */
+let touched = false;
+for (const e of ['pointerdown', 'keydown', 'wheel']) box.addEventListener(e, () => { touched = true; }, { passive: true, capture: true });
+function opening(v, wait) {
+  touched = false;
+  const on = () => { if (v === view && !touched && !document.hidden && Math.max(...v.pages) < 4) v.stage.engine.turn(1); };
+  v.stage.on('settle', () => setTimeout(on, 420)); setTimeout(on, wait);
+}
+
 function show(i, first = false) {
   if (i === at) return;
   at = i;
@@ -27,7 +36,7 @@ function show(i, first = false) {
   [...picks.children].forEach((b, k) => b.setAttribute('aria-pressed', String(k === i)));
   const tint = d.tint || '#0f4d3f', on = matInk(tint, c.brand.accent);
   mat.style.setProperty('--mat', tint); mat.style.setProperty('--mat-ink', on); mat.style.setProperty('--mat-on', inkOn(on));
-  const ready = () => { stage.classList.add('is-on'); old?.destroy(); ruler(); setTimeout(() => { if (view && at === i && !view.used && view.pos === 0) view.stage.engine.turn(1); }, first ? 700 : 450); };
+  const ready = () => { stage.classList.add('is-on'); old?.destroy(); ruler(); if (!view.reduced) opening(view, first ? 700 : 450); };
   const wait = new MutationObserver(() => { if (root.classList.contains('is-ready')) { wait.disconnect(); ready(); } });
   if (root.classList.contains('is-ready')) ready(); else wait.observe(root, { attributes: true, attributeFilter: ['class'] });
 }

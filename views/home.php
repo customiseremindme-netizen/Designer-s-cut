@@ -50,8 +50,8 @@ $wa = preg_replace('/\D/', '', (string) App::setting('contact_whatsapp')); $mail
 </div>
 
 <div class="demo is-name">
-<div class="names" data-names="<?= e(jenc([parse_url(App::baseUrl(), PHP_URL_HOST) . '/' . (parse_url($d['card']['url'], PHP_URL_PATH) ? ltrim((string) parse_url($d['card']['url'], PHP_URL_PATH), '/') : 'yourbrand'), 'catalogue.yourbrand.com', 'yourbrand.com/collection'])) ?>">
-<div class="browser"><p class="browser-bar"><?= icon('lock-simple') ?><span class="browser-url"></span></p><div class="browser-page"><img src="<?= e($demos[count($demos) - 1]['card']['cover']) ?>" alt="" loading="lazy"></div></div>
+<?php $door = $demos[count($demos) - 1]['card']; ?><div class="names" data-names="<?= e(jenc([parse_url(App::baseUrl(), PHP_URL_HOST) . (rtrim((string) parse_url($door['url'], PHP_URL_PATH), '/') ?: '/yourbrand'), 'catalogue.yourbrand.com', 'yourbrand.com/collection'])) ?>">
+<div class="browser"><p class="browser-bar"><?= icon('lock-simple') ?><span class="browser-url"></span></p><div class="browser-page"><img src="<?= e($door['cover']) ?>" alt="" loading="lazy"></div></div>
 </div>
 <div class="demo-text"><h3>Your name on the door</h3><p>Use a link here, your own domain, or place the catalogue inside your website with one line of code. Your logo, your colours, nothing of ours.</p></div>
 </div>
