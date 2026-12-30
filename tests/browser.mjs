@@ -162,6 +162,10 @@ try {
       await p.getByRole('button', { name: 'Pages', exact: true }).tap(); await p.waitForSelector('.is-pages'); await p.locator('.fv-thumb').nth(4).tap(); await still(p, '5'); v = await state(p); ok(v.page === '5' && v.panel === '', 'choosing a page closes the sheet', v);
       const small = await p.evaluate(() => [...document.querySelectorAll('.fv-chrome button, .fv-chrome a')].filter((e) => e.offsetParent && !e.closest('.fv-credit') && !e.matches('.fv-credit')).map((e) => ({ t: e.getAttribute('aria-label') || e.textContent, w: e.offsetWidth, h: e.offsetHeight })).filter((x) => x.w < 38 || x.h < 38)); ok(!small.length, 'every button is big enough for a finger', small);
       await p.setViewportSize({ width: 780, height: 390 }); await still(p); await wait(400); v = await state(p); ok(v.page.split(',').includes('5'), 'turning the phone keeps the page', v);
+      const cdp = await c.newCDPSession(p), notch = { top: 0, left: 59, right: 59, bottom: 21 }; await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: notch }); await p.setViewportSize({ width: 844, height: 390 }); await p.reload(); await still(p); await wait(400);
+      const hidden = () => p.evaluate(({ left, right, bottom }) => [...document.querySelectorAll('.fv-chrome button, .fv-chrome img, .fv-ruler, .top a, .hero a, h1')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && getComputedStyle(e).visibility !== 'hidden' && getComputedStyle(e).opacity !== '0' && r.top < innerHeight && !e.closest('.fb-stage, .hero-book') && (r.left < left || r.right > innerWidth - right || (e.closest('.fv-dock') && r.bottom > innerHeight - bottom)); }).map((e) => (e.title || e.ariaLabel || e.className || e.textContent).toString().slice(0, 40)), notch);
+      let out = await hidden(); ok(!out.length, 'no control sits under the notch or the home bar', out); await p.goto(s.base + '/'); await wait(500); out = await hidden(); ok(!out.length, 'nor on the website', out);
+      await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: {} });
     }),
 
     part('guarded', {}, async ({ c, p, ok, until }) => {

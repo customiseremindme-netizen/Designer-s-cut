@@ -5,7 +5,7 @@
 :root {
   --paper: #f6f7f5; --surface: #fff; --ink: #10201b; --ink-2: #4a5a54; --line: #dde3df; --mat: #0f4d3f; --blade: #f2d64b;
   --accent: #0f4d3f; --accent-ink: #fff; --bad: #b3261e; --r: 12px;
-  --gutter: clamp(20px, 4.4vw, 72px); --band: clamp(72px, 11vw, 168px);
+  --gutter: max(clamp(20px, 4.4vw, 72px), calc(8px + env(safe-area-inset-left, 0px)), calc(8px + env(safe-area-inset-right, 0px))); --band: clamp(72px, 11vw, 168px);
   --ease: cubic-bezier(.2, .8, .2, 1);
 }
 *, *::before, *::after { box-sizing: border-box; }
@@ -33,7 +33,7 @@ button, input { font: inherit; color: inherit; }
 .empty { color: var(--ink-2); padding: 48px 0; }
 
 /* Header */
-.top { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 16px var(--gutter); }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: calc(16px + env(safe-area-inset-top, 0px)) var(--gutter) 16px; }
 .brand { display: flex; align-items: center; gap: 11px; font-weight: 680; font-size: 19px; letter-spacing: -.015em; text-decoration: none; } .brand svg { width: 30px; height: 30px; } .brand img { height: 34px; width: auto; }
 .top nav { display: flex; align-items: center; gap: 28px; } .top nav a:not(.btn) { text-decoration: none; font-weight: 540; font-size: 16px; padding: 8px 0; } .top nav a:not(.btn):hover, .top nav a[aria-current] { text-decoration: underline; text-underline-offset: .35em; text-decoration-thickness: 1px; }
 
@@ -119,7 +119,7 @@ button, input { font: inherit; color: inherit; }
 
 /* A customer's own shelf */
 .is-shelf { background: var(--shelf); color: var(--shelf-ink); --ink-2: color-mix(in srgb, var(--shelf-ink) 74%, var(--shelf)); --line: color-mix(in srgb, var(--shelf-ink) 16%, transparent); min-height: 100dvh; display: flex; flex-direction: column; } .is-shelf main { flex: 1; padding: 0 var(--gutter); }
-.house { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 20px var(--gutter); } .house-name { font-weight: 680; font-size: 20px; letter-spacing: -.015em; text-decoration: none; } .house-name img { max-height: 48px; max-width: 220px; width: auto; }
+.house { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: calc(20px + env(safe-area-inset-top, 0px)) var(--gutter) 20px; } .house-name { font-weight: 680; font-size: 20px; letter-spacing: -.015em; text-decoration: none; } .house-name img { max-height: 48px; max-width: 220px; width: auto; }
 .house-links { display: flex; gap: 8px; } .house-links a { display: flex; align-items: center; gap: 9px; min-height: 44px; padding: 9px 16px; border-radius: 10px; text-decoration: none; font-weight: 560; font-size: 16px; } .house-links a:hover { background: color-mix(in srgb, var(--shelf-ink) 8%, transparent); } .house-links .is-main { background: var(--accent); color: var(--accent-ink); } .house-links .is-main:hover { background: color-mix(in srgb, var(--accent) 88%, #000); }
 .house-intro { padding: clamp(36px, 6vw, 96px) 0 clamp(44px, 5vw, 80px); display: grid; gap: 20px; } .house-intro h1 { font-size: clamp(2.2rem, 5.4vw, 4.8rem); } .house-intro p { max-width: 54ch; font-size: 1.1rem; color: var(--ink-2); }
 .house-shelf { padding-bottom: clamp(56px, 7vw, 104px); } .house-shelf h2 { font-size: clamp(1.4rem, 2.2vw, 1.9rem); margin-bottom: 34px; } .house-shelf h2 a { text-decoration: none; } .house-shelf h2 a:hover { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: .2em; }
@@ -135,7 +135,7 @@ button, input { font: inherit; color: inherit; }
 }
 @media (max-width: 640px) {
   body { font-size: 16.5px; }
-  .top { padding-block: 12px; } .top nav { gap: 16px; } .top nav a[href="/library"], .top nav a[href="/pricing"] { display: none; } .top nav .btn { display: none; } .brand { font-size: 18px; }
+  .top { padding-block: calc(12px + env(safe-area-inset-top, 0px)) 12px; } .top nav { gap: 16px; } .top nav a[href="/library"], .top nav a[href="/pricing"] { display: none; } .top nav .btn { display: none; } .brand { font-size: 18px; }
   .hero-text { padding-top: 58px; } .hero-stage { min-height: 104vw; } .lead { margin: 18px 0 26px; }
   .pair, .pick.is-row { grid-template-columns: 1fr; } .tome { --u: .68px; } .is-solo .shelf-grid .tome { --u: calc(86cqi / var(--w)); width: calc(var(--w) * var(--u)); } .shelf-grid { gap: 40px 24px; } .shelf-grid .tome { width: calc(50% - 12px); min-width: 0; } .shelf-grid .tome-book { width: min(100%, calc(var(--w) * var(--u))); }
   .plan-tag { min-height: 0; } .heat { height: 240px; } .heat small { font-size: 11px; } .shop { padding-bottom: 44px; } .shop > img { width: 88%; } .shop-card { bottom: 0; } .send { padding-top: 40px; } .foot-links { margin-left: 0; } .house-links a:not(.is-main) span { display: none; } .house-links a { padding: 9px 13px; } .house-foot a { margin: 0 18px 0 0; }

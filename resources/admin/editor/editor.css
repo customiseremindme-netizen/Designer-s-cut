@@ -1,5 +1,5 @@
 /* The editor. Rail, panel and stage side by side; on a phone the stage sits on top and the panel scrolls below it. */
-.ed { display: grid; grid-template: 64px minmax(0, 1fr) / 96px 380px minmax(0, 1fr); height: 100dvh; overflow: hidden; }
+.ed { display: grid; grid-template: 64px minmax(0, 1fr) / 96px 380px minmax(0, 1fr); height: 100dvh; overflow: hidden; padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px); }
 .ed.is-loading { grid-template: 64px 1fr / 1fr; } .ed.is-loading .fail { min-height: 0; } .ed.is-loading .wait { width: min(420px, 80vw); }
 .ed-top { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0 16px 0 26px; }
 .ed-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; }

@@ -35,7 +35,7 @@ export class Viewer {
     this.off = new AbortController();
     this.reduced = reducedMotion();
     this.t = translator(data.strings);
-    root.classList.add('fv');
+    root.classList.add('fv'); root.classList.toggle('is-whole', !this.inline);
     root.lang = data.lang || 'en';
     this.setSettings(data.settings);
     this.paint();
@@ -242,16 +242,16 @@ export class Viewer {
 
   measure(animate = true) {
     if (!this.stage) return;
-    const small = this.small, bar = this.settings.toolbar, scroll = this.settings.effect === 'scroll';
+    const small = this.small, bar = this.settings.toolbar, scroll = this.settings.effect === 'scroll', css = getComputedStyle(this.root), safe = (k) => parseFloat(css.getPropertyValue(k)) || 0;
     this.root.classList.toggle('is-small', small);
-    const top = bar === 'none' || bar === 'bottom' ? (small ? 14 : 26) : this.chrome.querySelector('.fv-top')?.offsetHeight || 60;
+    const top = bar === 'none' || bar === 'bottom' ? (small ? 14 : 26) + safe('--st') : this.chrome.querySelector('.fv-top')?.offsetHeight || 60;
     const dock = this.chrome.querySelector('.fv-dock')?.offsetHeight || 0;
-    const bottom = bar === 'none' ? (small ? 14 : 26) : dock + (small ? 2 : 6);
+    const bottom = bar === 'none' ? (small ? 14 : 26) + safe('--sb') : dock + (small ? 2 : 6);
     const side = small ? 10 : this.back ? 76 : 32;
     const panel = this.panels.name && !small ? this.panels.el.offsetWidth || 380 : 0;
     const rtl = this.root.dir === 'rtl';
-    this.root.style.setProperty('--panel-w', panel + 'px');
-    this.stage.setInsets({ top: scroll ? (bar === 'bottom' ? 0 : top) : top + (small ? 2 : 6), bottom: scroll ? dock : bottom + (small ? 4 : 10), left: side + (rtl ? panel : 0), right: side + (rtl ? 0 : panel) }, animate);
+    this.root.style.setProperty('--panel-w', panel + 'px'); this.root.classList.toggle('is-tight', panel > 0 && this.root.clientWidth - panel < 620);
+    this.stage.setInsets({ top: scroll ? (bar === 'bottom' ? 0 : top) : top + (small ? 2 : 6), bottom: scroll ? dock : bottom + (small ? 4 : 10), left: side + safe('--sl') + (rtl ? panel : 0), right: side + safe('--sr') + (rtl ? 0 : panel) }, animate);
   }
 
   panelChanged(name) { for (const b of this.chrome.querySelectorAll('[data-tool]')) if (b.hasAttribute('aria-pressed')) b.setAttribute('aria-pressed', String(b.dataset.tool === name)); this.measure(true); }
