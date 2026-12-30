@@ -189,6 +189,10 @@ function copier(app, label, get, done, wide) {
   return b;
 }
 
+/** The words around a match, cut between words. */
+const lead = (s, i) => { if (i <= 34) return s.slice(0, i); const a = s.slice(i - 34, i), k = a.indexOf(' '); return '…' + (k >= 0 && k < 14 ? a.slice(k + 1) : a); };
+const tail = (s, i) => { const a = s.slice(i, i + 46), k = a.lastIndexOf(' '); return i + 46 >= s.trimEnd().length ? a : (k > 24 ? a.slice(0, k) : a) + '…'; };
+
 /** text: [{ n, t: [[string, x, y, w, h], ...] }] with positions as fractions of the page. */
 export function find(text, q) {
   const needle = fold(q), hits = []; let total = 0;
@@ -197,7 +201,7 @@ export function find(text, q) {
     let i = -1; const lines = [], boxes = [];
     while ((i = p.f.indexOf(needle, i + 1)) >= 0) {
       total++;
-      if (lines.length < 4) lines.push({ a: (i > 34 ? '…' : '') + p.o.slice(Math.max(0, i - 34), i), b: p.o.slice(i, i + needle.length), c: p.o.slice(i + needle.length, i + needle.length + 46) });
+      if (lines.length < 4) lines.push({ a: lead(p.o, i), b: p.o.slice(i, i + needle.length), c: tail(p.o, i + needle.length) });
       for (const [at, k, len] of p.map) {
         if (at + len <= i || at >= i + needle.length || !len) continue;
         const [, x, y, w, hh] = p.t[k], a = Math.max(0, i - at) / len, b = Math.min(len, i + needle.length - at) / len;
