@@ -20,7 +20,8 @@ export function mediaDialog(app, src, hs) {
   const body = src.audio ? h('div.fv-audio', {}, h('b', { text: label }), h('audio', { src: src.audio, controls: true, autoplay: true }))
     : src.file ? h('video', { src: src.file, controls: true, autoplay: true, playsinline: true })
       : h('div.fv-frame', { style: { aspectRatio: hs.type === 'iframe' ? 'auto' : '16 / 9', height: hs.type === 'iframe' ? 'min(78vh, 760px)' : '' } }, h('iframe', { src: src.frame, title: label, allow: 'autoplay; fullscreen; picture-in-picture; encrypted-media', allowfullscreen: true, referrerpolicy: 'strict-origin-when-cross-origin' }));
-  return dialog(app, src.audio ? 'is-small' : 'is-media', body, { label });
+  app.music.hold('dialog');
+  return dialog(app, src.audio ? 'is-small' : 'is-media', body, { label, onclose: () => app.music.release('dialog') });
 }
 
 export function textDialog(app, title, text) {

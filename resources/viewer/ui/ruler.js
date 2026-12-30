@@ -46,7 +46,8 @@ export class Ruler {
     if (this.max % every) big += `M${this.x(this.max).toFixed(1)} 0V13`;
     text += `<text x="${this.x(this.max).toFixed(1)}" y="25" text-anchor="${this.rtl ? 'start' : 'end'}">${P.n}</text>`;
     const marks = (this.app.book.outline || []).filter((o) => !o.level && o.page > 1).slice(0, 60).map((o) => `<circle cx="${this.x(P.posOf(clamp(o.page, 1, P.n))).toFixed(1)}" cy="-4" r="1.6"/>`).join('');
-    this.svg.innerHTML = `<svg width="${this.w}" height="34" viewBox="0 -8 ${this.w} 34" overflow="visible"><path class="f" d="${fine}"/><path class="s" d="${small}"/><path class="b" d="${big}"/>${marks}${text}</svg>`;
+    const kept = this.app.saved.on ? this.app.saved.pages.map((p) => { const x = this.x(P.posOf(clamp(p, 1, P.n))); return `<path class="k" d="M${(x - 3.5).toFixed(1)} -8h7v10l-3.5 -3l-3.5 3z"/>`; }).join('') : '';
+    this.svg.innerHTML = `<svg width="${this.w}" height="34" viewBox="0 -8 ${this.w} 34" overflow="visible"><path class="f" d="${fine}"/><path class="s" d="${small}"/><path class="b" d="${big}"/>${marks}${kept}${text}</svg>`;
     this.el.setAttribute('aria-valuemax', P.n);
     this.move(this.last ?? 0);
   }

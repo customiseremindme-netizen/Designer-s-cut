@@ -37,8 +37,8 @@ export class Stage extends Emitter {
     for (const e of ['turn', 'change', 'settle', 'frame']) this.engine.on(e, (...a) => this.emit(e, ...a));
     this.engine.mount();
     this.root.dataset.fx = fx;
-    this.root.style.touchAction = this.scrolls ? 'pan-x pan-y' : this.embedded ? 'pan-y' : 'none';
     this.z = 1; this.px = this.py = 0;
+    this.touch();
     this.fit();
     this.commit();
     this.emit('zoom', this.z);
@@ -94,9 +94,12 @@ export class Stage extends Emitter {
     this.engine.layout(g);
     if (need) for (const n of this.engine.visible) this.views.get(n).sharpen();
     this.root.classList.toggle('is-zoomed', this.zoomed);
-    if (!this.scrolls) this.root.style.touchAction = this.embedded && !this.zoomed ? 'pan-y' : 'none';
+    this.touch();
     this.emit('layout', g);
   }
+
+  /** What the browser may do with a finger here: nothing while drawing, scroll the host page inside a frame. */
+  touch() { this.root.style.touchAction = this.pen?.active ? 'none' : this.scrolls ? 'pan-x pan-y' : this.embedded && !this.zoomed ? 'pan-y' : 'none'; }
 
   /** Show the current view without laying out again. */
   preview() {
@@ -174,6 +177,14 @@ export class Stage extends Emitter {
 
   down(e) {
     if (e.button > 0 || this.locked) return;
+    if (this.mode === 'draw') { this.pen.cancel(); this.mode = null; if (this.scrolls) { this.pointers.clear(); return; } } // a second finger zooms instead
+    else if (this.pen?.active && !this.pointers.size && !e.target.closest?.('.fv-pin') && this.pen.down(e)) {
+      this.swallow = true; this.mode = 'draw'; this.start = { id: e.pointerId }; this.pointers.set(e.pointerId, this.at(e));
+      cancelAnimationFrame(this.fling); this.engine.dropPeek();
+      try { this.root.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
+      return;
+    }
+    if (this.still && e.pointerType === 'mouse') return; // selecting text
     if (this.scrolls) { this.tap0 = { ...this.at(e), t: performance.now(), y0: this.engine.root.scrollTop, control: this.control(e) }; return; }
     const control = this.control(e);
     if (control && control.matches('input,textarea,select,video,audio,iframe')) return;
@@ -197,6 +208,7 @@ export class Stage extends Emitter {
   }
 
   move(e) {
+    if (this.mode === 'draw') { if (this.start.id === e.pointerId) this.pen.move(e); return; }
     if (this.scrolls) return;
     const p = this.at(e);
     if (!this.pointers.has(e.pointerId)) { if (e.pointerType === 'mouse') this.hover(p, e); return; }
@@ -236,6 +248,7 @@ export class Stage extends Emitter {
   }
 
   up(e, cancelled = false) {
+    if (this.mode === 'draw') { if (this.start.id === e.pointerId) { this.mode = null; this.pointers.delete(e.pointerId); this.pen.up(e, cancelled); } return; }
     if (this.scrolls) { const t = this.tap0; if (t && !cancelled && !t.control && performance.now() - t.t < 260 && Math.abs(this.engine.root.scrollTop - t.y0) < 4) this.emit('tap', { ...t, touch: e.pointerType !== 'mouse' }); this.tap0 = null; return; }
     if (!this.pointers.delete(e.pointerId)) return;
     this.root.classList.remove('is-held');
@@ -327,6 +340,7 @@ export class Stage extends Emitter {
 
   hover(p, e) {
     if (!this.engine || this.scrolls || this.anim) return;
+    if (this.still || this.pen?.active) { this.root.style.cursor = ''; return; }
     if (this.control(e)) { this.root.style.cursor = ''; return; }
     const i = this.intent(p);
     this.root.style.cursor = i === 'out' ? 'grab' : i === 'in' ? 'zoom-in' : i ? 'pointer' : '';

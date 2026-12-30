@@ -106,3 +106,9 @@ export const section = (n) => { group = n; };
 export function ok(cond, name, info = '') { if (cond) pass++; else { fails.push(`${group}: ${name}${info !== '' ? '\n      ' + String(info).slice(0, 400) : ''}`); } }
 export const is = (a, b, name) => ok(JSON.stringify(a) === JSON.stringify(b), name, `got ${JSON.stringify(a)}, wanted ${JSON.stringify(b)}`);
 export function done() { for (const f of fails) console.log('FAIL  ' + f); console.log(`${pass} passed, ${fails.length} failed`); return fails.length; }
+
+/** A silent MP3 of about this many seconds, built frame by frame. */
+export function silence(seconds = 3) {
+  const frame = Buffer.alloc(104); frame.set([0xff, 0xfb, 0x10, 0xc4]); // 32 kbit/s, 44.1 kHz, one channel
+  return Buffer.concat(Array(Math.round(seconds / (1152 / 44100))).fill(frame));
+}

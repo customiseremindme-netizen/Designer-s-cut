@@ -5,17 +5,26 @@ import { form, post } from './form.js';
 import { iLockSimple } from '../../shared/icons.js';
 
 export function passwordScreen(app, lock, opened) {
-  const t = app.t;
+  const t = app.t, note = h('p'), place = h('div');
+  const done = (r) => { box.classList.add('is-out'); setTimeout(() => { box.remove(); opened(r.data); }, app.reduced ? 0 : 240); };
+  const show = (text, f, go) => { note.textContent = text; place.replaceChildren(f); if (go) f.querySelector('input').focus(); };
+  const byPassword = () => show(lock.hint || t('passText'), form(app, [{ key: 'password', required: true }], {
+    submit: t('unlock'),
+    onsubmit: async (v, { flag }) => { try { done(await post(lock.url, { book: app.book.id, password: v.password })); } catch (e) { if (e.status === 403) flag('password', t('wrongPass')); else if (e.status === 429) flag('password', t('tooMany')); else throw e; } }
+  }));
+  // Two steps: an address on the list, then the code that was sent to it.
+  const byMail = (mail = '', go = false) => show(lock.hint || t('codeText'), form(app, [{ key: 'email', required: true, value: mail }], {
+    submit: t('sendCode'),
+    onsubmit: async (v, { flag }) => { try { await post(lock.code, { book: app.book.id, email: v.email }); byCode(v.email); } catch (e) { if (e.status === 429) flag('email', t('tooMany')); else if (e.status === 422) flag('email', t('badEmail')); else throw e; } }
+  }), go);
+  const byCode = (mail) => show(t('codeSent', { email: mail }), form(app, [{ key: 'code', label: t('enterCode'), required: true }], {
+    submit: t('unlock'), extra: h('button.fv-link', { type: 'button', onclick: () => byMail(mail, true) }, t('otherEmail')),
+    onsubmit: async (v, { flag }) => { try { done(await post(lock.url, { book: app.book.id, email: mail, code: v.code })); } catch (e) { if (e.status === 403) flag('code', t('wrongCode')); else if (e.status === 429) flag('code', t('tooMany')); else throw e; } }
+  }), true);
   const box = h('div.fv-lock', {}, h('div.fv-lock-card', {},
     app.brand.logo ? h('img.fv-lock-logo', { src: app.brand.logo, alt: app.brand.name || '' }) : h('i.fv-lock-ico', { html: iLockSimple }),
-    h('h1', { text: app.book.title || t('passTitle') }), h('p', { text: lock.hint || t('passText') }),
-    form(app, [{ key: 'password', required: true }], {
-      submit: t('unlock'),
-      onsubmit: async (v, { flag }) => {
-        try { const r = await post(lock.url, { book: app.book.id, password: v.password }); box.classList.add('is-out'); setTimeout(() => { box.remove(); opened(r.data); }, app.reduced ? 0 : 240); }
-        catch (e) { if (e.status === 403) flag('password', t('wrongPass')); else if (e.status === 429) flag('password', t('tooMany')); else throw e; }
-      }
-    })));
+    h('h1', { text: app.book.title || t('passTitle') }), note, place));
+  if (lock.code) byMail(); else byPassword();
   app.root.append(box);
   if (matchMedia('(pointer: fine)').matches && !app.embedded) box.querySelector('input').focus();
 }

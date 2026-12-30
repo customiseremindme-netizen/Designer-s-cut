@@ -10,7 +10,7 @@ final class Books
 {
     public const GATE = ['enabled' => false, 'when' => 'page', 'page' => 4, 'fields' => [['key' => 'name', 'label' => '', 'type' => 'text', 'required' => true], ['key' => 'email', 'label' => '', 'type' => 'email', 'required' => true]], 'title' => '', 'text' => '', 'button' => '', 'consent' => '', 'skippable' => false];
     public const SEO = ['title' => '', 'description' => '', 'index' => true, 'ga4' => '', 'pixel' => ''];
-    public const ACCESS = ['domains' => [], 'note' => ''];
+    public const ACCESS = ['domains' => [], 'note' => '', 'by' => 'password', 'people' => []];
 
     public static function hydrate(array $b): array
     {
@@ -98,6 +98,8 @@ final class Books
                     $o[$k] = floor($n) === $n ? (int) $n : round($n, 3);
                 } elseif (in_array($k, ['color', 'color2', 'accent'], true)) {
                     $o[$k] = Text::color(txt($v), txt($d));
+                } elseif ($k === 'src') {
+                    $o[$k] = preg_match('#^/media/a/[\w/.\-]+\.(mp3|m4a)$#', txt($v)) ? txt($v) : '';
                 } elseif ($k === 'image') {
                     $o[$k] = preg_match('#^(/media/[\w/.\-]+|/assets/[\w/.\-]+)$#', txt($v)) ? txt($v) : '';
                 } else {
@@ -253,16 +255,26 @@ final class Books
         }
         if (isset($in['access'])) {
             $d = array_values(array_unique(array_filter(array_map(static fn ($x) => Text::host(txt($x)), array_slice((array) ($in['access']['domains'] ?? []), 0, 30)))));
-            $set['access'] = jenc(['domains' => $d, 'note' => Text::clean(txt($in['access']['note'] ?? ''), 200)]);
+            $people = self::cleanPeople((array) ($in['access']['people'] ?? $b['access']['people']));
+            $by = ($in['access']['by'] ?? $b['access']['by']) === 'email' ? 'email' : 'password';
+            $set['access'] = jenc(['domains' => $d, 'note' => Text::clean(txt($in['access']['note'] ?? ''), 200), 'by' => $by, 'people' => $people]);
+            if ($b['visibility'] === 'password') {
+                if ($by === 'password' && $b['password'] === '' && ($in['password'] ?? '') === '') {
+                    throw new HttpError(422, 'Choose a password for readers', ['field' => 'password']);
+                }
+                // Whoever is no longer invited also loses the page images.
+                $rotate = $by !== $b['access']['by'] || ($by === 'email' && array_diff($b['access']['people'], $people));
+            }
+            $b['access'] = ['by' => $by, 'people' => $people] + $b['access'];
         }
         if (isset($in['visibility']) && in_array($in['visibility'], ['public', 'unlisted', 'password'], true)) {
             if ($in['visibility'] === 'password') {
                 Accounts::need($a, 'password');
-                if (($in['password'] ?? '') === '' && $b['password'] === '') {
+                if ($b['access']['by'] !== 'email' && ($in['password'] ?? '') === '' && $b['password'] === '') {
                     throw new HttpError(422, 'Choose a password for readers', ['field' => 'password']);
                 }
             }
-            $rotate = $in['visibility'] !== $b['visibility'];
+            $rotate = $rotate || $in['visibility'] !== $b['visibility'];
             $set['visibility'] = $in['visibility'];
         }
         if (($in['password'] ?? '') !== '') {
@@ -478,6 +490,10 @@ final class Books
                 $to = $fresh ? ((int) $h['auto'] || (int) $h['page'] > count($files) ? null : (int) $h['page']) : ($moved[(int) $h['page']] ?? null);
                 $to === null ? $db->delete('hotspots', 'id=?', [(int) $h['id']]) : ($to !== (int) $h['page'] ? $db->update('hotspots', ['page' => $to], 'id=?', [(int) $h['id']]) : null);
             }
+            foreach ($db->all('SELECT id, page FROM notes WHERE book_id=?', [$b['id']]) as $h) {
+                $to = $fresh ? min((int) $h['page'], count($files)) : ($moved[(int) $h['page']] ?? null);
+                $to === null ? $db->delete('notes', 'id=?', [(int) $h['id']]) : ($to !== (int) $h['page'] ? $db->update('notes', ['page' => $to], 'id=?', [(int) $h['id']]) : null);
+            }
             foreach ($links as $l) {
                 if ($h = Hotspots::clean($l + ['type' => isset($l['to']) ? 'page' : 'link', 'style' => 'area', 'animate' => false, 'data' => isset($l['to']) ? ['page' => $l['to']] : ['url' => $l['url'] ?? '']], count($files))) {
                     if ($h['type'] !== 'link' || $h['data']['url'] !== '') {
@@ -622,6 +638,7 @@ final class Books
         $s = $b['settings'];
         $s['accent'] = $s['accent'] ?: $a['brand']['accent'];
         $rich = Accounts::has($a, 'interactive') || !empty($o['preview']);
+        $s['notes']['mode'] = Notes::mode($b, $a);
         $url = self::url($b, $a);
         $canDownload = $s['controls']['download'] && Accounts::has($a, 'download') && self::source($b);
         $s['controls']['embed'] = $s['controls']['embed'] && Accounts::has($a, 'embed') && $b['visibility'] !== 'password';
@@ -634,7 +651,7 @@ final class Books
             'text' => $db->val("SELECT 1 FROM pages WHERE book_id=? AND body<>'' LIMIT 1", [$b['id']]) ? $base . 'text-' . $b['text_rev'] . '.json' : null,
             'download' => $canDownload ? '/open/pdf/' . $b['uid'] . '?k=' . Crypto::sign('pdf:' . $b['uid'], 86400) : null,
             'links' => ['share' => $url, 'embed' => $url . '?embed=1'],
-            'api' => ['lead' => '/open/lead'],
+            'api' => ['lead' => '/open/lead'] + (in_array($s['notes']['mode'], ['studio', 'shared'], true) && empty($o['preview']) ? ['notes' => '/open/notes?k=' . Crypto::sign('notes:' . $b['uid'] . ':' . $b['token'], 86400 * 30)] : []),
         ];
         if ($st = self::strings($b['lang'])) {
             $c['strings'] = $st;
@@ -656,10 +673,30 @@ final class Books
         return $c;
     }
 
+    /** Addresses that may read: people@brand.com, or @brand.com for everyone there. */
+    private static function cleanPeople(array $in): array
+    {
+        $o = [];
+        foreach (array_slice($in, 0, 2000) as $x) {
+            $x = strtolower(trim(txt($x)));
+            $x = str_starts_with($x, '@') ? (preg_match('/^@[a-z0-9.\-]+\.[a-z]{2,24}$/', $x) ? $x : '') : Text::email($x);
+            if ($x !== '') {
+                $o[$x] = true;
+            }
+        }
+        return array_map('strval', array_keys($o));
+    }
+
+    public static function invited(array $b, string $mail): bool
+    {
+        $mail = strtolower($mail);
+        return $mail !== '' && (in_array($mail, $b['access']['people'], true) || in_array('@' . substr((string) strrchr($mail, '@'), 1), $b['access']['people'], true));
+    }
+
     /** What a locked catalogue may show before the password. */
     public static function lockedConfig(array $b, array $a, array $o = []): array
     {
-        return ['book' => ['id' => $b['uid'], 'title' => $b['title'], 'pages' => [], 'ratio' => $b['ratio']], 'brand' => self::brand($a, $b), 'settings' => $b['settings'], 'lang' => $b['lang'], 'strings' => self::strings($b['lang']), 'embedded' => !empty($o['embedded']), 'locked' => ['url' => '/open/unlock' . (!empty($o['embedded']) ? '?embed=1' : ''), 'hint' => $b['hint']]];
+        return ['book' => ['id' => $b['uid'], 'title' => $b['title'], 'pages' => [], 'ratio' => $b['ratio']], 'brand' => self::brand($a, $b), 'settings' => $b['settings'], 'lang' => $b['lang'], 'strings' => self::strings($b['lang']), 'embedded' => !empty($o['embedded']), 'locked' => ['url' => '/open/unlock' . (!empty($o['embedded']) ? '?embed=1' : ''), 'hint' => $b['hint']] + ($b['access']['by'] === 'email' ? ['code' => '/open/code'] : [])];
     }
 
     public static function trackKey(string $uid): string

@@ -69,7 +69,7 @@ function embed(app, hs, box) {
   const src = hs.type === 'video' ? v.frame : safeUrl(d.url);
   const wrap = h('div.hs.hs-embed', { style: box, 'data-hs': '' });
   const start = () => wrap.replaceChildren(h('iframe', { src, allow: 'autoplay; fullscreen; picture-in-picture', allowfullscreen: true, loading: 'lazy', title: describe(app, hs), referrerpolicy: 'strict-origin-when-cross-origin' }));
-  if (hs.type === 'video') wrap.append(h('button.hs-poster', { type: 'button', 'aria-label': describe(app, hs), style: { backgroundImage: `url("${d.poster || v.poster || ''}")` }, html: `<span>${fPlay}</span>`, onclick: () => { app.track.event('click', hs.page, hs.id); start(); } }));
+  if (hs.type === 'video') wrap.append(h('button.hs-poster', { type: 'button', 'aria-label': describe(app, hs), style: { backgroundImage: `url("${d.poster || v.poster || ''}")` }, html: `<span>${fPlay}</span>`, onclick: () => { app.track.event('click', hs.page, hs.id); app.music.hold('page'); start(); } }));
   else start();
   return wrap;
 }

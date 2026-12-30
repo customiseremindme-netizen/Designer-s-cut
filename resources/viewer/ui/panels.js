@@ -19,7 +19,7 @@ export class Panels {
   open(name) {
     if (this.name === name) return this.close();
     this.name = name;
-    const t = this.app.t, view = { pages: ['pages', () => this.pages()], contents: ['contents', () => this.contents()], search: ['search', () => this.search()], share: ['share', () => this.share()], list: ['list', () => this.list()], menu: ['menu', () => this.menu()], keys: ['shortcuts', () => this.keys()] }[name];
+    const t = this.app.t, view = { pages: ['pages', () => this.pages()], contents: ['contents', () => this.contents()], search: ['search', () => this.search()], share: ['share', () => this.share()], list: ['list', () => this.list()], notes: ['notes', () => this.app.notes.panel()], menu: ['menu', () => this.menu()], keys: ['shortcuts', () => this.keys()] }[name];
     this.title.textContent = t(view[0]);
     this.body.className = 'fv-panel-body is-' + name;
     this.body.replaceChildren(view[1]());
@@ -54,16 +54,24 @@ export class Panels {
   // ------------------------------------------------------------------ pages
 
   pages() {
-    const { app } = this, P = app.paging, rtl = app.settings.direction === 'rtl', grid = h('div.fv-thumbs' + (P.mode === 'double' ? '.is-spreads' : ''));
-    for (let k = 0; k <= P.max; k++) {
+    const { app } = this, P = app.paging, rtl = app.settings.direction === 'rtl', sheet = () => h('div.fv-thumbs' + (P.mode === 'double' ? '.is-spreads' : '')), grid = sheet(), saved = app.saved.on ? app.saved.pages : [];
+    const thumb = (k, kept) => {
       const list = P.pages(k), order = rtl ? list.slice().reverse() : list;
-      grid.append(h('button.fv-thumb' + (list.length === 1 && P.mode === 'double' ? '.is-one' : ''), { type: 'button', 'data-k': k, 'aria-label': app.t('page', { n: list.join('–') }), onclick: () => this.picked(list[0], 'pages') },
-        h('span.fv-thumb-pages', {}, order.map((n) => h('img', { src: app.book.pages[n - 1].s, alt: '', loading: 'lazy', decoding: 'async', style: { aspectRatio: String(app.book.ratio) } }))), h('span', { text: list.join('–') })));
-    }
+      return h('button.fv-thumb' + (list.length === 1 && P.mode === 'double' ? '.is-one' : ''), { type: 'button', 'data-k': k, 'aria-label': app.t('page', { n: list.join('–') }), onclick: () => this.picked(kept || list[0], 'pages') },
+        h('span.fv-thumb-pages', {}, list.some((n) => saved.includes(n)) ? h('i.fv-flag') : '', order.map((n) => h('img', { src: app.book.pages[n - 1].s, alt: '', loading: 'lazy', decoding: 'async', style: { aspectRatio: String(app.book.ratio) } }))), h('span', { text: list.join('–') }));
+    };
+    const all = app.settings.controls.thumbs !== false;
+    if (all) for (let k = 0; k <= P.max; k++) grid.append(thumb(k));
     this.grid = grid;
     this.mark();
-    return grid;
+    if (!saved.length) return grid;
+    const kept = sheet(); for (const n of saved) kept.append(thumb(P.posOf(n), n));
+    return h('div', {}, h('h3', { text: app.t('savedPages') }), kept, all ? [h('h3.is-next', { text: app.t('pages') }), grid] : '');
   }
+  /** The same panel again, where it was. */
+  repaint(name, view) { if (this.name !== name) return; const y = this.body.scrollTop, held = this.body.contains(document.activeElement); this.body.replaceChildren(view()); this.body.scrollTop = y; if (held) this.title.focus({ preventScroll: true }); }
+  refreshPages() { this.repaint('pages', () => this.pages()); }
+  refreshNotes() { this.repaint('notes', () => this.app.notes.panel()); }
   mark() { if (this.name === 'pages' || this.grid) for (const n of this.grid?.children || []) n.toggleAttribute('aria-current', +n.dataset.k === this.app.pos); if (this.toc) this.markToc(); }
   reveal() { this.grid?.querySelector('[aria-current]')?.scrollIntoView({ block: 'center' }); }
 
@@ -172,8 +180,8 @@ export class Panels {
   refreshMenu() { if (this.name === 'menu') this.body.replaceChildren(this.menu()); }
 
   keys() {
-    const t = this.app.t, c = this.app.settings.controls;
-    const rows = [['→', t('next')], ['←', t('prev')], ['Home', t('first')], ['End', t('last')], c.zoom !== false && ['+  −  0', t('zoomIn') + ', ' + t('zoomOut') + ', ' + t('fit')], c.search !== false && ['/', t('search')], ['P', t('pages')], this.app.book.outline.length && ['C', t('contents')], ['F', t('fullscreen')], ['Esc', t('close')]].filter(Boolean);
+    const { app } = this, t = app.t, c = app.settings.controls;
+    const rows = [['→', t('next')], ['←', t('prev')], ['Home', t('first')], ['End', t('last')], c.zoom !== false && ['+  −  0', t('zoomIn') + ', ' + t('zoomOut') + ', ' + t('fit')], c.search !== false && ['/', t('search')], ['P', t('pages')], this.app.book.outline.length && ['C', t('contents')], app.saved.on && ['B', t('save')], app.notes.mode !== 'off' && ['N', t('notes')], app.playTools().some((x) => x.id === 'sound') && ['M', app.loud ? t('soundOn') : t('soundOff')], ['F', t('fullscreen')], ['Esc', t('close')]].filter(Boolean);
     return h('dl.fv-keys', {}, rows.map(([k, v]) => h('div', {}, h('dt', {}, k.split('  ').map((x) => h('kbd', { text: x }))), h('dd', { text: v }))));
   }
 }

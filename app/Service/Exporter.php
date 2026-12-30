@@ -8,7 +8,9 @@ use Cut\Core\App;
 /** One HTML file that holds the whole flipbook, for tablets, stands and places without internet. */
 final class Exporter
 {
-    private const MIME = ['webp' => 'image/webp', 'jpg' => 'image/jpeg', 'png' => 'image/png', 'gif' => 'image/gif', 'woff2' => 'font/woff2'];
+    private const MIME = ['webp' => 'image/webp', 'jpg' => 'image/jpeg', 'png' => 'image/png', 'gif' => 'image/gif', 'woff2' => 'font/woff2', 'mp3' => 'audio/mpeg', 'm4a' => 'audio/mp4', 'mp4' => 'video/mp4', 'webm' => 'video/webm'];
+    /** Larger films stay online and need a connection. */
+    private const LARGEST = 62914560;
 
     public static function send(array $b, array $a): never
     {
@@ -16,6 +18,7 @@ final class Exporter
         unset($c['api'], $c['download'], $c['gate'], $c['track']);
         $c['settings']['deepLink'] = false;
         $c['settings']['enquiry']['form'] = false;
+        $c['settings']['notes']['mode'] = $c['settings']['notes']['mode'] === 'off' ? 'off' : 'private';
         $text = Media::dir($b['token']) . '/text-' . $b['text_rev'] . '.json';
         $c['text'] = is_file($text) ? jdec((string) file_get_contents($text)) : null;
         foreach ($c['book']['pages'] as &$p) {
@@ -50,7 +53,7 @@ final class Exporter
             $f = str_starts_with($url, '/media/') ? App::dataDir('media') . '/' . substr($url, 7) : CUT_ROOT . '/public' . $url;
             $ext = pathinfo($f, PATHINFO_EXTENSION);
             echo substr($s, $at, $pos - $at);
-            if (is_file($f) && isset(self::MIME[$ext]) && !str_contains($url, '..')) {
+            if (is_file($f) && isset(self::MIME[$ext]) && !str_contains($url, '..') && filesize($f) <= self::LARGEST) {
                 echo 'data:' . self::MIME[$ext] . ';base64,';
                 $h = fopen($f, 'rb');
                 while (!feof($h)) {
@@ -59,7 +62,7 @@ final class Exporter
                 fclose($h);
                 flush();
             } else {
-                echo $whole;
+                echo str_starts_with($url, '/media/') ? App::url($url) : $whole;
             }
             $at = $pos + strlen($whole);
         }

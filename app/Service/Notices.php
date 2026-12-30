@@ -70,6 +70,20 @@ final class Notices
         self::mail($to, ($lead['items'] ? 'Enquiry from ' : 'New contact: ') . $who, [$lead['items'] ? "$who sent an enquiry from “" . ($book['title'] ?? '') . '”.' : "$who left their details in “" . ($book['title'] ?? '') . '”.'], ['Open enquiries', App::url('/admin/leads')], $rows, $lead['email']);
     }
 
+    public static function notes(array $a, array $book, string $name): void
+    {
+        if (($to = Accounts::inbox($a)) !== '') {
+            $who = $name ?: 'A reader';
+            self::mail($to, "$who left notes in “{$book['title']}”", ["$who is marking pages in “{$book['title']}”.", 'You see every note on the page it belongs to, and can tick it off when it is done.'], ['See the notes', App::url('/admin/books/' . $book['uid'] . '#notes')]);
+        }
+    }
+
+    /** The code that opens a catalogue for people on its list. */
+    public static function code(array $a, array $book, string $to, string $code): void
+    {
+        self::mail($to, "$code opens “{$book['title']}”", ["Your code for “{$book['title']}” is:", $code, 'Type it where you were asked for it. It works for ten minutes. If you did not ask for a code, you can ignore this email.'], null, [], '', $a['brand']);
+    }
+
     public static function claimed(array $a, array $p): void
     {
         self::mail(self::owner(), 'Check a payment from ' . $a['name'], ["{$a['name']} says they paid. Check your account, then confirm it to extend their plan."], ['Open payments', App::url('/admin/payments')], [['Amount', money((int) $p['amount'], $p['currency'])], ['Method', Billing::METHODS[$p['method']] ?? $p['method']], ['Reference', $p['note']]]);

@@ -6,7 +6,7 @@ namespace Cut\Core;
 /** Database tables for SQLite and MySQL, with numbered upgrades. */
 final class Schema
 {
-    public const VERSION = 2;
+    public const VERSION = 3;
 
     public static function migrate(DB $db): void
     {
@@ -19,8 +19,8 @@ final class Schema
                 try {
                     $db->q(self::dialect($sql, $my) . (str_starts_with($sql, 'CREATE TABLE') ? $end : ''));
                 } catch (\PDOException $x) {
-                    // An interrupted update, or an older backup in newer tables: the column is there already.
-                    if (!str_contains($sql, 'ADD COLUMN') || stripos($x->getMessage(), 'duplicate column') === false) {
+                    // An interrupted update, or an older backup in newer tables: it is there already.
+                    if ($v === 1 || !preg_match('/duplicate (column|key name)|already exists/i', $x->getMessage())) {
                         throw $x;
                     }
                 }
@@ -64,7 +64,7 @@ final class Schema
     /** @return string[] */
     public static function tables(): array
     {
-        preg_match_all('/CREATE TABLE (\w+)/', implode("\n", self::v1()), $m);
+        preg_match_all('/CREATE TABLE (\w+)/', implode("\n", [...self::v1(), ...self::v2(), ...self::v3()]), $m);
         return ['settings', ...$m[1]];
     }
 
@@ -113,5 +113,14 @@ final class Schema
     private static function v2(): array
     {
         return ['ALTER TABLE users ADD COLUMN verified SMALLINT NOT NULL DEFAULT 0', 'UPDATE users SET verified=1'];
+    }
+
+    /** What readers draw and write on the pages. */
+    private static function v3(): array
+    {
+        return [
+            'CREATE TABLE notes (id #ID, uid #BIN NOT NULL, book_id #REF NOT NULL, reader #BIN NOT NULL, name VARCHAR(80) NOT NULL DEFAULT \'\', page INT NOT NULL, kind VARCHAR(10) NOT NULL, color VARCHAR(9) NOT NULL DEFAULT \'\', data #BIG, done SMALLINT NOT NULL DEFAULT 0, created_at #INT NOT NULL, UNIQUE (book_id, uid), FOREIGN KEY (book_id) REFERENCES books(id) ON DELETE CASCADE)',
+            'CREATE INDEX notes_page ON notes (book_id, page)',
+        ];
     }
 }

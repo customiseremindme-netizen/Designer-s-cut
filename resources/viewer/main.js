@@ -14,13 +14,18 @@ import { Ruler } from './ui/ruler.js';
 import { Panels } from './ui/panels.js';
 import { layer } from './ui/hotspots.js';
 import { Gate, passwordScreen } from './ui/gate.js';
+import { Notes } from './ui/notes.js';
+import { Saved } from './saved.js';
+import { Music } from './music.js';
+import { Words } from './words.js';
+import { read, write, readJson } from './store.js';
 import * as I from '../shared/icons.js';
 
-const CONTROLS = { title: true, search: true, contents: true, thumbs: true, zoom: true, share: true, download: false, print: true, fullscreen: true, sound: true, autoplay: true, arrows: true, ruler: true, embed: true };
+const CONTROLS = { title: true, search: true, contents: true, thumbs: true, zoom: true, share: true, download: false, print: true, fullscreen: true, sound: true, autoplay: true, arrows: true, ruler: true, embed: true, saved: true, copy: false };
 const DEFAULTS = {
   effect: 'magazine', layout: 'auto', cover: true, direction: 'ltr', speed: 850, shading: 1, gloss: true, edges: true, corners: 0, peek: true, shadow: 1, hint: true,
   background: { type: 'color', color: '#e4e7e3' }, tone: 'auto', accent: '#0f4d3f', panel: 'light', toolbar: 'split',
-  sound: { on: true, volume: 0.5 }, autoplay: { on: false, seconds: 6, loop: true }, wheel: 'turn', clickTurn: 'edges', maxZoom: 4, deepLink: true, enquiry: { enabled: true }
+  sound: { on: true, volume: 0.5 }, music: { src: '', volume: 0.35, loop: true, from: 1, to: 0 }, notes: { mode: 'off', pen: true, marker: true, shapes: true, text: true }, autoplay: { on: false, seconds: 6, loop: true }, wheel: 'turn', clickTurn: 'edges', maxZoom: 4, deepLink: true, enquiry: { enabled: true }
 };
 const merge = (a, b) => { const o = { ...a }; for (const [k, v] of Object.entries(b || {})) o[k] = v && typeof v === 'object' && !Array.isArray(v) && typeof o[k] === 'object' ? { ...o[k], ...v } : v; return o; };
 
@@ -46,7 +51,7 @@ export class Viewer {
   get dir() { return this.settings.direction === 'rtl' ? -1 : 1; }
   get paging() { return this.stage?.engine?.paging || (this.stage?.scrolls ? this.flat : null); }
   get pos() { return this.stage.engine.pos; }
-  get pages() { return this.stage.engine.visible; }
+  get pages() { return this.stage.engine?.visible || [this.book.start]; }
   get small() { return this.root.clientWidth < 720; }
 
   setSettings(s) {
@@ -82,12 +87,13 @@ export class Viewer {
     const from = this.settings.deepLink !== false && location.hash.match(/page=(\d+)/) || location.search.match(/[?&]page=(\d+)/);
     book.start = clamp(from ? +from[1] : +this.settings.start || 1, 1, book.pages.length);
     this.images = new ImageStore(book);
-    this.views = new PageViews({ book: { ...book, pageLabel: (n) => this.t('page', { n }) }, images: this.images, onLayer: (v) => { layer(this, v); this.drawMarks(v); this.readable(v); } });
-    this.sound = new Sound(); this.sound.on = !!this.settings.sound.on && this.settings.controls.sound !== false; this.sound.volume = +this.settings.sound.volume || 0.5;
-    try { const m = localStorage.getItem('fv-sound'); if (m !== null) this.sound.on = m === '1' && this.settings.controls.sound !== false; } catch { /* storage blocked */ }
+    this.views = new PageViews({ book: { ...book, pageLabel: (n) => this.t('page', { n }) }, images: this.images, onLayer: (v) => { layer(this, v); this.drawMarks(v); this.readable(v); this.saved.draw(v); this.notes.draw(v); this.words.draw(v); } });
+    this.sound = new Sound(); this.music = new Music(this);
+    const heard = this.data.preview ? null : read('fv-sound'); if (heard !== null) this.choice = heard === '1';
     this.track = new Track(this, this.data.track);
     this.gate = new Gate(this, this.data.gate);
     this.enquiry = new Enquiry(this);
+    this.saved = new Saved(this);
 
     this.stageEl = h('div.fb-stage', { tabindex: 0, role: 'region', 'aria-roledescription': 'flipbook', 'aria-label': book.title });
     this.live = h('div.fv-sr', { 'aria-live': 'polite' });
@@ -95,6 +101,9 @@ export class Viewer {
     this.panels = new Panels(this);
     this.stage = new Stage(this.stageEl, { book, settings: this.settings, images: this.images, views: this.views, embedded: this.embedded });
     this.root.append(h('div.fv-stagebox', {}, this.stageEl), this.chrome = h('div.fv-chrome'), this.panels.el, this.toastEl, this.live);
+    // Browsers may scroll a clipped box to reach what lies outside it, such as a closed panel. Undo that where they do.
+    this.root.addEventListener('scroll', (e) => { if (e.target === this.root || e.target === this.stageEl) { e.target.scrollLeft = 0; e.target.scrollTop = 0; } }, { capture: true, signal: this.off.signal });
+    this.words = new Words(this); this.notes = this.stage.pen = new Notes(this);
     this.flat = { mode: 'single', n: book.pages.length, get max() { return this.n - 1; }, posOf: (p) => p - 1, pages: (k) => [k + 1] };
 
     const s = this.stage;
@@ -107,6 +116,7 @@ export class Viewer {
     s.on('tap', () => this.root.classList.toggle('is-bare'));
     s.on('edge', (step) => { if (step > 0 && this.data.end) this.toast(this.data.end); });
 
+    this.setSound();
     this.buildChrome();
     this.measure(false);
     s.setEffect(this.settings.effect);
@@ -147,13 +157,16 @@ export class Viewer {
   // ------------------------------------------------------------------ toolbar
 
   tools() {
-    const c = this.settings.controls, t = this.t, on = (k) => c[k] !== false, many = this.book.pages.length > 1;
+    const c = this.settings.controls, t = this.t, on = (k) => c[k] !== false, many = this.book.pages.length > 1, saved = !!this.saved.among(this.pages);
     const list = [];
     const add = (id, icon, label, act, o = {}) => list.push({ id, icon, label, act, ...o });
     if (on('search') && this.data.text) add('search', I.iMagnifyingGlass, t('search'), () => this.open('search'), { panel: 'search' });
     if (this.hasProducts) add('list', I.iClipboardText, t('list'), () => this.open('list'), { panel: 'list' });
     if (on('contents') && this.book.outline.length) add('contents', I.iListDashes, t('contents'), () => this.open('contents'), { panel: 'contents' });
-    if (on('thumbs') && many) add('pages', I.iSquaresFour, t('pages'), () => this.open('pages'), { panel: 'pages' });
+    if ((on('thumbs') || (this.saved.on && this.saved.pages.length)) && many) add('pages', I.iSquaresFour, on('thumbs') ? t('pages') : t('savedPages'), () => this.open('pages'), { panel: 'pages' });
+    if (this.saved.on && many) add('save', saved ? I.fBookmarkSimple : I.iBookmarkSimple, saved ? t('unsave') : t('save'), () => this.saved.toggle(), { on: saved });
+    if (this.notes.mode !== 'off') add('notes', I.iNotePencil, t('notes'), () => this.notes.toggle());
+    if (c.copy && this.data.text) add('select', I.iCursorText, t('selectText'), () => this.words.toggle(), { on: this.words.on });
     if (on('share')) add('share', I.iShareNetwork, t('share'), () => this.open('share'), { panel: 'share' });
     if (on('download') && this.data.download) add('download', I.iDownloadSimple, t('download'), () => this.download());
     if (on('print') && this.data.print !== false) add('print', I.iPrinter, t('print'), () => this.print());
@@ -163,7 +176,7 @@ export class Viewer {
   playTools() {
     const c = this.settings.controls, t = this.t, list = [];
     if (c.autoplay !== false && this.book.pages.length > 1) list.push({ id: 'play', icon: this.playing ? I.fPause : I.iPlay, label: this.playing ? t('pause') : t('play'), act: () => this.play(!this.playing), stay: true });
-    if (c.sound !== false && !/^(scroll)$/.test(this.settings.effect)) list.push({ id: 'sound', icon: this.sound.on ? I.iSpeakerHigh : I.iSpeakerSlash, label: this.sound.on ? t('soundOn') : t('soundOff'), act: () => this.toggleSound(), stay: true });
+    if (c.sound !== false && (this.settings.effect !== 'scroll' || this.settings.music?.src)) list.push({ id: 'sound', icon: this.loud ? I.iSpeakerHigh : I.iSpeakerSlash, label: this.loud ? t('soundOn') : t('soundOff'), act: () => this.toggleSound(), stay: true });
     return list;
   }
   menuItems() {
@@ -177,7 +190,7 @@ export class Viewer {
     const { settings: s, brand, t, data } = this, c = s.controls, bar = s.toolbar;
     this.root.dataset.bar = bar;
     this.chrome.replaceChildren(); this.ruler = null; this.pageBox = null;
-    const btn = (x) => button('fv-btn', x.icon, x.label, x.act, { 'data-tool': x.id, 'aria-pressed': x.panel ? String(this.panels?.name === x.panel) : null });
+    const btn = (x) => button('fv-btn', x.icon, x.label, x.act, { 'data-tool': x.id, 'data-panel': x.panel || null, 'aria-pressed': x.panel ? String(this.panels?.name === x.panel) : x.on === undefined ? null : String(x.on) });
     const many = this.book.pages.length > 1;
 
     if (c.arrows !== false && many && s.effect !== 'scroll') {
@@ -187,7 +200,12 @@ export class Viewer {
       this.chrome.append(this.back, this.fore);
     } else this.back = this.fore = null;
 
-    if (bar === 'none') return;
+    this.toolset = null;
+    if (bar === 'none') {
+      const solo = this.settings.music?.src && this.playTools().find((x) => x.id === 'sound'); // music always comes with a way to silence it
+      if (solo) this.chrome.append(h('div.fv-solo', {}, btn(solo)));
+      return;
+    }
     const logo = brand.logo && s.logo?.show !== false ? h(brand.url ? 'a.fv-logo' : 'span.fv-logo', brand.url ? { href: brand.url, target: '_blank', rel: 'noopener' } : {}, h('img', { src: brand.logo, alt: brand.name || '' })) : '';
     const title = c.title !== false ? h('p.fv-title', { text: this.book.title }) : '';
     const tools = this.tools(), extra = this.playTools();
@@ -210,6 +228,7 @@ export class Viewer {
     }
     if (data.credit) this.chrome.append(h('a.fv-credit', { href: data.credit.url, target: '_blank', rel: 'noopener' }, data.credit.text));
     this.fitTools();
+    if (this.notes.on) this.notes.build();
   }
 
   pageField() {
@@ -234,7 +253,7 @@ export class Viewer {
     const small = this.small, room = small ? 3 : Math.floor((this.root.clientWidth * (this.settings.toolbar === 'bottom' ? 0.36 : 0.55)) / 44);
     const minimal = this.settings.toolbar === 'minimal';
     if (items.length <= room && !small && !minimal) return;
-    const rank = ['search', 'list', 'share', 'contents', 'pages', 'full', 'download', 'print'];
+    const rank = ['search', 'list', 'notes', 'share', 'contents', 'pages', 'save', 'full', 'select', 'download', 'print'];
     const keep = new Set(items.map((n) => n.dataset.tool).sort((a, b) => rank.indexOf(a) - rank.indexOf(b)).slice(0, Math.max(1, room - (small ? 0 : 1))));
     items.forEach((n) => { n.hidden = !keep.has(n.dataset.tool); });
     more.hidden = false;
@@ -243,18 +262,18 @@ export class Viewer {
   measure(animate = true) {
     if (!this.stage) return;
     const small = this.small, bar = this.settings.toolbar, scroll = this.settings.effect === 'scroll', css = getComputedStyle(this.root), safe = (k) => parseFloat(css.getPropertyValue(k)) || 0;
-    this.root.classList.toggle('is-small', small);
+    // The panel and the width decide how the bars wrap, so they come before the bars are measured.
+    const panel = this.panels.name && !small ? this.panels.el.offsetWidth || 380 : 0;
+    this.root.style.setProperty('--panel-w', panel + 'px'); this.root.classList.toggle('is-small', small); this.root.classList.toggle('is-tight', this.root.clientWidth - panel < (this.notes?.on ? 860 : panel > 0 ? 620 : 0));
     const top = bar === 'none' || bar === 'bottom' ? (small ? 14 : 26) + safe('--st') : this.chrome.querySelector('.fv-top')?.offsetHeight || 60;
     const dock = this.chrome.querySelector('.fv-dock')?.offsetHeight || 0;
     const bottom = bar === 'none' ? (small ? 14 : 26) + safe('--sb') : dock + (small ? 2 : 6);
     const side = small ? 10 : this.back ? 76 : 32;
-    const panel = this.panels.name && !small ? this.panels.el.offsetWidth || 380 : 0;
     const rtl = this.root.dir === 'rtl';
-    this.root.style.setProperty('--panel-w', panel + 'px'); this.root.classList.toggle('is-tight', panel > 0 && this.root.clientWidth - panel < 620);
     this.stage.setInsets({ top: scroll ? (bar === 'bottom' ? 0 : top) : top + (small ? 2 : 6), bottom: scroll ? dock : bottom + (small ? 4 : 10), left: side + safe('--sl') + (rtl ? panel : 0), right: side + safe('--sr') + (rtl ? 0 : panel) }, animate);
   }
 
-  panelChanged(name) { for (const b of this.chrome.querySelectorAll('[data-tool]')) if (b.hasAttribute('aria-pressed')) b.setAttribute('aria-pressed', String(b.dataset.tool === name)); this.measure(true); }
+  panelChanged(name) { for (const b of this.chrome.querySelectorAll('[data-panel]')) b.setAttribute('aria-pressed', String(b.dataset.panel === name)); this.measure(true); }
   open(name) { this.root.classList.remove('is-bare'); this.panels.open(name); }
 
   // ------------------------------------------------------------------ moving about
@@ -270,6 +289,8 @@ export class Viewer {
     if (this.back) { const [b, f] = this.dir > 0 ? [this.back, this.fore] : [this.fore, this.back]; b.disabled = !e.canTurn(-1); f.disabled = !e.canTurn(1); }
     if (!first) this.live.textContent = this.t('pageOf', { n: p.join('–'), total: this.book.pages.length });
     this.panels.mark();
+    this.refreshTool('save'); this.notes.closeCard();
+    this.music.holds.delete('page'); this.music.update();
     this.track.pages(p);
     if (this.settings.deepLink !== false && !this.data.preview && !first) { try { history.replaceState(null, '', p[0] === 1 ? location.pathname + location.search : '#page=' + p[0]); } catch { /* sandboxed frame */ } }
     if (!this.gate.check('page', last, () => { this.stage.locked = false; })) { this.play(false); }
@@ -278,6 +299,7 @@ export class Viewer {
 
   settled() {
     for (const n of this.pages) { const v = this.views.get(n); this.readable(v); }
+    this.notes.settled();
     if (this.playing) this.schedule();
   }
 
@@ -299,8 +321,15 @@ export class Viewer {
     }, clamp(+this.settings.autoplay.seconds || 6, 1, 120) * 1000);
   }
 
-  toggleSound() { this.sound.on = !this.sound.on; try { localStorage.setItem('fv-sound', this.sound.on ? '1' : '0'); } catch { /* storage blocked */ } this.refreshTool('sound'); if (this.sound.on) this.sound.play({}); }
-  refreshTool(id) { const x = [...this.playTools(), ...this.tools()].find((y) => y.id === id), b = this.chrome.querySelector(`[data-tool=${id}]`); if (x && b) { b.innerHTML = x.icon; b.setAttribute('aria-label', x.label); b.dataset.tip = x.label; } }
+  /** One switch for the sound of the paper and for music. The reader's own choice goes first. */
+  setSound() {
+    const s = this.settings, music = !!s.music?.src;
+    this.loud = s.controls.sound !== false && (this.choice ?? (!!s.sound.on || music));
+    this.sound.on = this.loud && (!!s.sound.on || !music); this.sound.volume = +s.sound.volume || 0.5;
+    this.music.update();
+  }
+  toggleSound() { this.choice = !this.loud; if (!this.data.preview) write('fv-sound', this.choice ? '1' : '0'); this.setSound(); this.refreshTool('sound'); this.sound.play({}); }
+  refreshTool(id) { const x = [...this.playTools(), ...this.tools()].find((y) => y.id === id), b = this.chrome.querySelector(`[data-tool=${id}]`); if (x && b) { b.innerHTML = x.icon; b.setAttribute('aria-label', x.label); b.dataset.tip = x.label; if (x.on !== undefined) b.setAttribute('aria-pressed', String(x.on)); } }
 
   // ------------------------------------------------------------------ full screen, download, print
 
@@ -373,7 +402,8 @@ export class Viewer {
         Home: () => this.goTo(1), End: () => this.goTo(this.book.pages.length),
         '+': () => c.zoom !== false && this.stage.zoomBy(1.4), '=': () => c.zoom !== false && this.stage.zoomBy(1.4), '-': () => c.zoom !== false && this.stage.zoomBy(1 / 1.4), 0: () => this.stage.zoomTo(1),
         '/': () => c.search !== false && this.data.text && this.open('search'), f: () => this.canFull && c.fullscreen !== false && this.toggleFull(), p: () => c.thumbs !== false && this.open('pages'), c: () => c.contents !== false && this.book.outline.length && this.open('contents'),
-        Escape: () => { if (this.panels.name) this.panels.close(); else if (this.stage.zoomed) this.stage.zoomTo(1); else { this.post('escape'); return false; } }
+        b: () => this.saved.on && this.book.pages.length > 1 && this.saved.toggle(), n: () => this.notes.mode !== 'off' && this.settings.toolbar !== 'none' && this.notes.toggle(), m: () => this.playTools().some((x) => x.id === 'sound') && this.toggleSound(),
+        Escape: () => { if (this.panels.name) this.panels.close(); else if (this.words.on) this.words.toggle(false); else if (this.notes.on) this.notes.stop(); else if (this.stage.zoomed) this.stage.zoomTo(1); else { this.post('escape'); return false; } }
       }[k.length === 1 ? k.toLowerCase() : k];
       if (go && go() !== false) e.preventDefault();
     }, { signal: this.off.signal });
@@ -394,7 +424,7 @@ export class Viewer {
   /** Take the viewer off the page again. */
   destroy() { this.off.abort(); this.sizes?.disconnect(); this.play(false); clearTimeout(this.hintTimer); clearTimeout(this.idle); this.stage?.engine?.unmount(); this.root.remove(); }
   /** In full screen the controls step back while you read. */
-  wakeChrome() { this.root.classList.remove('is-idle'); clearTimeout(this.idle); if (this.isFull) this.idle = setTimeout(() => { if (!this.panels.name) this.root.classList.add('is-idle'); }, 2600); }
+  wakeChrome() { this.root.classList.remove('is-idle'); clearTimeout(this.idle); if (this.isFull) this.idle = setTimeout(() => { if (!this.panels.name && !this.notes.on && !this.words.on) this.root.classList.add('is-idle'); }, 2600); }
 
   toast(text, ms = 2200) { clearTimeout(this.toastTimer); this.toastEl.textContent = text; this.toastEl.classList.toggle('is-on', !!text); if (text) this.toastTimer = setTimeout(() => this.toastEl.classList.remove('is-on'), ms); }
   countList() { if (this.badge) { const n = this.enquiry.items.length; this.badge.textContent = n; this.badge.hidden = !n; } }
@@ -423,7 +453,11 @@ export class Viewer {
       this.setSettings(m.settings);
       const b = this.settings;
       this.stage.settings = b;
-      this.sound.on = !!b.sound.on && b.controls.sound !== false; this.sound.volume = +b.sound.volume;
+      if (a.sound.on !== b.sound.on || !!a.music.src !== !!b.music.src) this.choice = undefined;
+      this.setSound();
+      if (a.notes.mode !== b.notes.mode && b.notes.mode === 'off') this.notes.stop();
+      if (!b.controls.copy) this.words.toggle(false);
+      if (a.controls.saved !== b.controls.saved) this.views.each((v) => this.saved.draw(v));
       const remount = ['effect', 'direction', 'cover'].some((k) => a[k] !== b[k]);
       this.stage.engine.settings = b;
       this.paint();
@@ -434,6 +468,8 @@ export class Viewer {
       this.stage.engine.sig = null; this.stage.engine.render?.();
       this.ruler?.draw(); this.changed(true);
     }
+    if (m.notes) this.notes.set(m.notes);
+    if (m.note) this.notes.find(m.note);
     if (m.page) this.goTo(m.page);
     if (m.demo) this.turn(this.stage.engine.canTurn(1) ? 1 : -1);
   }
@@ -441,8 +477,8 @@ export class Viewer {
 
 /** Products a reader has collected, kept on their device until sent. */
 class Enquiry {
-  constructor(app) { this.app = app; this.key = 'fv-list-' + app.book.id; try { this.items = JSON.parse(localStorage.getItem(this.key)) || []; } catch { this.items = []; } for (const i of this.items) i.hs = (app.book.hotspots || []).find((x) => (x.id ?? x.data?.name) === i.key); this.items = this.items.filter((i) => i.hs); }
-  save() { try { localStorage.setItem(this.key, JSON.stringify(this.items.map(({ hs, ...i }) => i))); } catch { /* storage blocked */ } this.app.countList(); }
+  constructor(app) { this.app = app; this.key = 'fv-list-' + app.book.id; this.items = readJson(this.key) || []; for (const i of this.items) i.hs = (app.book.hotspots || []).find((x) => (x.id ?? x.data?.name) === i.key); this.items = this.items.filter((i) => i.hs); }
+  save() { write(this.key, JSON.stringify(this.items.map(({ hs, ...i }) => i))); this.app.countList(); }
   has(k) { return this.items.some((i) => i.key === k); }
   add(i) { if (!this.has(i.key)) this.items.push({ ...i, qty: 1 }); this.save(); this.app.toast(this.app.t('added')); }
   qty(k, n) { const i = this.items.find((x) => x.key === k); if (i) i.qty = clamp(n, 1, 9999); this.save(); }

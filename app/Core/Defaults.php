@@ -46,9 +46,11 @@ final class Defaults
         'shading' => 1, 'gloss' => true, 'edges' => true, 'corners' => 0, 'peek' => true, 'shadow' => 1, 'hint' => true,
         'background' => ['type' => 'color', 'color' => '#e4e7e3', 'color2' => '#cfd6d1', 'angle' => 160, 'image' => '', 'fit' => 'cover', 'blur' => 0, 'dim' => 0.25, 'pattern' => 'mat'],
         'tone' => 'auto', 'accent' => '', 'panel' => 'light', 'toolbar' => 'split',
-        'controls' => ['title' => true, 'search' => true, 'contents' => true, 'thumbs' => true, 'zoom' => true, 'share' => true, 'download' => false, 'print' => true, 'fullscreen' => true, 'sound' => true, 'autoplay' => true, 'arrows' => true, 'ruler' => true, 'embed' => true],
+        'controls' => ['title' => true, 'search' => true, 'contents' => true, 'thumbs' => true, 'zoom' => true, 'share' => true, 'download' => false, 'print' => true, 'fullscreen' => true, 'sound' => true, 'autoplay' => true, 'arrows' => true, 'ruler' => true, 'embed' => true, 'saved' => true, 'copy' => false],
         'sound' => ['on' => true, 'volume' => 0.5],
+        'music' => ['src' => '', 'volume' => 0.35, 'loop' => true, 'from' => 1, 'to' => 0],
         'autoplay' => ['on' => false, 'seconds' => 6, 'loop' => true],
+        'notes' => ['mode' => 'off', 'pen' => true, 'marker' => true, 'shapes' => true, 'text' => true],
         'wheel' => 'turn', 'clickTurn' => 'edges', 'maxZoom' => 4, 'deepLink' => true, 'start' => 1,
         'logo' => ['show' => true],
         'enquiry' => ['enabled' => true, 'whatsapp' => true, 'form' => true],
@@ -59,10 +61,11 @@ final class Defaults
         'effect' => ['magazine', 'book', 'album', 'notebook', 'slider', 'coverflow', 'cards', 'scroll'],
         'layout' => ['auto', 'single', 'double'], 'direction' => ['ltr', 'rtl'], 'tone' => ['auto', 'light', 'dark'],
         'panel' => ['auto', 'light', 'dark'], 'toolbar' => ['split', 'bottom', 'minimal', 'none'],
+        'notes.mode' => ['off', 'private', 'studio', 'shared'],
         'wheel' => ['turn', 'zoom', 'none'], 'clickTurn' => ['edges', 'page'],
         'background.type' => ['color', 'gradient', 'image', 'pattern'], 'background.fit' => ['cover', 'tile'], 'background.pattern' => ['mat', 'dots', 'linen', 'spot'],
     ];
-    public const RANGES = ['speed' => [300, 2000], 'shading' => [0, 1.6], 'corners' => [0, 40], 'shadow' => [0, 1.6], 'maxZoom' => [1.5, 8], 'start' => [1, 5000], 'background.angle' => [0, 360], 'background.blur' => [0, 60], 'background.dim' => [0, 0.9], 'sound.volume' => [0, 1], 'autoplay.seconds' => [2, 60]];
+    public const RANGES = ['speed' => [300, 2000], 'shading' => [0, 1.6], 'corners' => [0, 40], 'shadow' => [0, 1.6], 'maxZoom' => [1.5, 8], 'start' => [1, 5000], 'background.angle' => [0, 360], 'background.blur' => [0, 60], 'background.dim' => [0, 0.9], 'sound.volume' => [0, 1], 'music.volume' => [0, 1], 'music.from' => [1, 5000], 'music.to' => [0, 5000], 'autoplay.seconds' => [2, 60]];
 
     public const FEATURES = [
         'embed' => 'Embed on any website',
@@ -70,6 +73,7 @@ final class Defaults
         'password' => 'Password protection',
         'leads' => 'Lead forms and enquiries',
         'analytics' => 'Page by page reading reports',
+        'notes' => 'Notes and corrections from readers',
         'download' => 'PDF download and print controls',
         'shelves' => 'Bookshelves',
         'unbranded' => 'Your brand only, ours removed',
@@ -83,9 +87,9 @@ final class Defaults
         ['name' => 'Starter', 'tagline' => 'One brand, a handful of catalogues.', 'monthly' => 49900, 'yearly' => 499000, 'trial_days' => 14, 'highlight' => 0,
             'limits' => ['books' => 5, 'pages' => 100, 'storage' => 1024, 'members' => 1], 'features' => ['embed', 'interactive', 'password', 'download']],
         ['name' => 'Studio', 'tagline' => 'Your name on everything your customers see.', 'monthly' => 149900, 'yearly' => 1499000, 'trial_days' => 14, 'highlight' => 1,
-            'limits' => ['books' => 40, 'pages' => 400, 'storage' => 10240, 'members' => 5], 'features' => ['embed', 'interactive', 'password', 'leads', 'analytics', 'download', 'shelves', 'unbranded', 'seo']],
+            'limits' => ['books' => 40, 'pages' => 400, 'storage' => 10240, 'members' => 5], 'features' => ['embed', 'interactive', 'password', 'leads', 'analytics', 'notes', 'download', 'shelves', 'unbranded', 'seo']],
         ['name' => 'Brand', 'tagline' => 'Your own domain and no limits on catalogues.', 'monthly' => 399900, 'yearly' => 3999000, 'trial_days' => 14, 'highlight' => 0,
-            'limits' => ['books' => null, 'pages' => 1000, 'storage' => 51200, 'members' => 25], 'features' => ['embed', 'interactive', 'password', 'leads', 'analytics', 'download', 'shelves', 'unbranded', 'domain', 'seo', 'export']],
+            'limits' => ['books' => null, 'pages' => 1000, 'storage' => 51200, 'members' => 25], 'features' => ['embed', 'interactive', 'password', 'leads', 'analytics', 'notes', 'download', 'shelves', 'unbranded', 'domain', 'seo', 'export']],
     ];
 
     /** First path segments that can never be a customer handle. */

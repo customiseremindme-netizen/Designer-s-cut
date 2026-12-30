@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace Cut\Http;
 
 use Cut\Core\{App, Auth, Crypto, Defaults, HttpError, Mailer, Request, Response, Schema, Text, Throttle};
-use Cut\Service\{Accounts, Billing, Books, Exporter, Hotspots, Leads, Media, Notices, Razorpay, Samples, Shelves, Stats, Upkeep};
+use Cut\Service\{Accounts, Billing, Books, Exporter, Hotspots, Leads, Media, Notes, Notices, Razorpay, Samples, Shelves, Stats, Upkeep};
 
 /** JSON for the admin panel. Every write needs the session's CSRF token. */
 final class Api
@@ -16,7 +16,8 @@ final class Api
         ['GET', 'books/:id', 'book', 'viewer'], ['PATCH', 'books/:id', 'bookUpdate', 'editor'], ['DELETE', 'books/:id', 'bookDelete', 'editor'], ['POST', 'books/:id/duplicate', 'bookCopy', 'editor'],
         ['POST', 'books/:id/pages', 'bookPage', 'editor'], ['POST', 'books/:id/arrange', 'bookArrange', 'editor'], ['POST', 'books/:id/source', 'bookSource', 'editor'], ['GET', 'books/:id/source', 'bookSourceGet', 'editor'],
         ['PUT', 'books/:id/hotspots', 'bookHotspots', 'editor'], ['GET', 'books/:id/stats', 'bookStats', 'viewer'], ['GET', 'books/:id/stats.csv', 'bookStatsCsv', 'viewer'], ['POST', 'books/:id/report', 'bookReport', 'editor'], ['GET', 'books/:id/export', 'bookExport', 'editor'],
-        ['GET', 'assets', 'assets', 'viewer'], ['POST', 'assets', 'assetAdd', 'editor'], ['DELETE', 'assets/:id', 'assetDelete', 'editor'],
+        ['GET', 'books/:id/notes', 'bookNotes', 'viewer'], ['PATCH', 'books/:id/notes/:id', 'noteDone', 'editor'], ['DELETE', 'books/:id/notes/:id', 'noteDrop', 'editor'], ['DELETE', 'books/:id/notes', 'notesClear', 'editor'],
+        ['GET', 'assets', 'assets', 'viewer'], ['POST', 'assets', 'assetAdd', 'editor'], ['POST', 'assets/media', 'assetPart', 'editor'], ['DELETE', 'assets/:id', 'assetDelete', 'editor'],
         ['GET', 'shelves', 'shelves', 'viewer'], ['POST', 'shelves', 'shelfSave', 'editor'], ['POST', 'shelves/order', 'shelfOrder', 'editor'], ['PATCH', 'shelves/:id', 'shelfSave', 'editor'], ['DELETE', 'shelves/:id', 'shelfDelete', 'editor'],
         ['GET', 'leads', 'leads', 'viewer'], ['GET', 'leads.csv', 'leadsCsv', 'viewer'], ['PATCH', 'leads/:id', 'leadUpdate', 'editor'], ['DELETE', 'leads/:id', 'leadDelete', 'editor'],
         ['GET', 'stats', 'stats', 'viewer'],
@@ -53,7 +54,7 @@ final class Api
                 'any' => null, 'staff' => Auth::requireStaff(), 'owner' => Auth::requireOwner(), default => Auth::can($role)
             };
             // Page uploads run side by side: do not hold the session file while they work.
-            if ($m === 'GET' || in_array($fn, ['bookPage', 'bookSource', 'bookArrange', 'assetAdd'], true)) {
+            if ($m === 'GET' || in_array($fn, ['bookPage', 'bookSource', 'bookArrange', 'assetAdd', 'assetPart'], true)) {
                 Auth::account();
                 session_write_close();
             }
@@ -183,7 +184,7 @@ final class Api
     {
         $db = App::db();
         $src = Books::source($b);
-        return Books::card($b, $a) + ['intro' => (string) $b['intro'], 'phase' => Books::phase($b), 'live' => $b['status'] === 'live', 'has_password' => $b['password'] !== '', 'hint' => $b['hint'], 'publish_at' => $b['publish_at'], 'expires_at' => $b['expires_at'], 'settings' => $b['settings'], 'gate' => $b['gate'], 'outline' => $b['outline'], 'seo' => $b['seo'], 'access' => $b['access'], 'lang' => $b['lang'], 'source' => $src ? ['name' => $b['source_name'], 'size' => $b['source_size']] : null, 'bytes' => $b['bytes'], 'report' => $b['report'] ? App::url('/report/' . $b['report']) : null, 'short' => App::url('/q/' . $b['uid']), 'hotspots' => Hotspots::all($b['id']),
+        return Books::card($b, $a) + ['intro' => (string) $b['intro'], 'phase' => Books::phase($b), 'live' => $b['status'] === 'live', 'has_password' => $b['password'] !== '', 'hint' => $b['hint'], 'publish_at' => $b['publish_at'], 'expires_at' => $b['expires_at'], 'settings' => $b['settings'], 'gate' => $b['gate'], 'outline' => $b['outline'], 'seo' => $b['seo'], 'access' => $b['access'], 'notes' => Notes::waiting($b), 'lang' => $b['lang'], 'source' => $src ? ['name' => $b['source_name'], 'size' => $b['source_size']] : null, 'bytes' => $b['bytes'], 'report' => $b['report'] ? App::url('/report/' . $b['report']) : null, 'short' => App::url('/q/' . $b['uid']), 'hotspots' => Hotspots::all($b['id']),
             'sheets' => array_map(static fn ($p) => ['file' => $p['file'], 's' => "/media/{$b['token']}/{$p['file']}_s.{$p['ext']}", 'm' => "/media/{$b['token']}/{$p['file']}_m.{$p['ext']}", 'w' => (int) $p['mw'], 'h' => (int) $p['mh']], $db->all('SELECT * FROM pages WHERE book_id=? ORDER BY n', [$b['id']]))];
     }
 
@@ -254,6 +255,30 @@ final class Api
         Response::file(Books::source($b) ?? throw new HttpError(404, 'The original PDF is not stored'), 'application/pdf', 'private, no-store', slugify($b['title'], 'catalogue') . '.pdf');
     }
 
+    private static function bookNotes(string $uid): array
+    {
+        [$b] = self::mine($uid);
+        return ['notes' => Notes::all($b)];
+    }
+
+    private static function noteDone(string $uid, string $note): void
+    {
+        [$b] = self::mine($uid);
+        Notes::done($b, $note, (bool) Request::input('done', true));
+    }
+
+    private static function notesClear(string $uid): void
+    {
+        [$b] = self::mine($uid);
+        Notes::clear($b, ($_GET['only'] ?? '') === 'done');
+    }
+
+    private static function noteDrop(string $uid, string $note): void
+    {
+        [$b] = self::mine($uid);
+        Notes::drop($b, $note);
+    }
+
     private static function bookHotspots(string $uid): array
     {
         [$b, $a] = self::mine($uid);
@@ -318,6 +343,12 @@ final class Api
     private static function assetAdd(): array
     {
         return Media::storeAsset(Auth::account(), Media::upload('file'), txt($_FILES['file']['name'] ?? 'picture'));
+    }
+
+    /** One part of a sound or film. The last one answers with the stored file. */
+    private static function assetPart(): array
+    {
+        return ['file' => Media::storePart(Auth::account(), txt($_GET['id'] ?? ''), (int) ($_GET['i'] ?? -1), (int) ($_GET['of'] ?? 0), Request::raw(16777216), txt($_GET['name'] ?? 'file'))];
     }
 
     private static function assetDelete(string $uid): void
@@ -890,7 +921,7 @@ final class Api
             foreach (Schema::tables() as $t) {
                 fwrite($f, preg_replace('/^CREATE TABLE/', 'CREATE TABLE IF NOT EXISTS', $db->one("SHOW CREATE TABLE `$t`")['Create Table']) . ";\n");
             }
-            foreach (['settings', 'accounts', 'users', 'members', 'plans', 'subscriptions', 'payments', 'books', 'pages', 'hotspots', 'slugs', 'handles', 'shelves', 'shelf_books', 'leads', 'visits', 'page_stats', 'event_stats', 'assets', 'activity'] as $t) {
+            foreach (['settings', 'accounts', 'users', 'members', 'plans', 'subscriptions', 'payments', 'books', 'pages', 'hotspots', 'notes', 'slugs', 'handles', 'shelves', 'shelf_books', 'leads', 'visits', 'page_stats', 'event_stats', 'assets', 'activity'] as $t) {
                 fwrite($f, "DELETE FROM `$t`;\n");
                 foreach ($db->q("SELECT * FROM $t") as $r) {
                     fwrite($f, "INSERT INTO `$t` (`" . implode('`,`', array_keys($r)) . '`) VALUES (' . implode(',', array_map(static fn ($v) => $v === null ? 'NULL' : $db->pdo->quote(txt($v)), $r)) . ");\n");

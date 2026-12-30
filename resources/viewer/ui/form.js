@@ -5,9 +5,9 @@ export function form(app, fields, { submit, onsubmit, consent, extra }) {
   const rows = fields.map((f) => {
     const id = 'fv-' + f.key + Math.random().toString(36).slice(2, 6);
     const label = f.label || t(f.key);
-    const auto = { name: 'name', email: 'email', phone: 'tel', company: 'organization', city: 'address-level2', password: 'current-password' }[f.key] || 'off';
+    const auto = { name: 'name', email: 'email', phone: 'tel', company: 'organization', city: 'address-level2', password: 'current-password', code: 'one-time-code' }[f.key] || 'off';
     const input = f.type === 'textarea' ? h('textarea', { id, rows: 3, name: f.key }) : f.type === 'select' ? h('select', { id, name: f.key }, h('option', { value: '', text: '' }), (f.options || []).map((o) => h('option', { value: o, text: o })))
-      : h('input', { id, name: f.key, type: f.type || ({ email: 'email', phone: 'tel', password: 'password' }[f.key] || 'text'), autocomplete: auto, inputmode: f.key === 'phone' ? 'tel' : null, maxlength: 300 });
+      : h('input', { id, name: f.key, type: f.type || ({ email: 'email', phone: 'tel', password: 'password' }[f.key] || 'text'), autocomplete: auto, inputmode: { phone: 'tel', code: 'numeric' }[f.key] || null, maxlength: f.key === 'code' ? 10 : 300 });
     if (f.value) input.value = f.value;
     input.required = !!f.required;
     const err = h('p.fv-err', { id: id + 'e', role: 'alert' });

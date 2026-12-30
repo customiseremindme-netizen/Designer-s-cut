@@ -9,7 +9,7 @@ import http from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
-import { Client, server } from './lib.mjs';
+import { Client, postbox, server, silence } from './lib.mjs';
 
 let chromium;
 try { ({ chromium } = createRequire(import.meta.url)('playwright')); } catch { console.error('Playwright is not installed. Install it with: npm install --no-save playwright && npx playwright install chromium'); process.exit(1); }
@@ -26,7 +26,7 @@ async function pdf(name, pages, word) {
 const mysql = process.env.TEST_MYSQL ? JSON.parse(process.env.TEST_MYSQL) : null;
 let passed = 0; const failed = [];
 const s = await server(), owner = new Client(s.base);
-const shared = {}, b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+let post; const shared = {}, b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 
 /** One part of the checks: its own browser window, its own list of problems the page reported. */
 async function part(name, options, run) {
@@ -48,6 +48,13 @@ const still = (p, want) => p.waitForFunction((w) => { const v = window.flipbookV
 const reach = (p, n) => p.waitForFunction((w) => { const v = window.flipbookViewer; return v?.pages.includes(w) && !(v.stage.engine.air?.length) && !v.stage.anim; }, +n, { timeout: 6000 }).then(() => true, () => false);
 const read = async (p, url) => { await p.goto(url); await still(p); };
 const signIn = async (p, email, password) => { await p.goto(s.base + '/login'); await p.fill('[name=email]', email); await p.fill('[name=password]', password); await Promise.all([p.waitForURL(/\/admin/), p.click('form .btn')]); };
+/** A published copy of a sample flipbook for one part alone, with a signed-in client for its customer. */
+const copyOf = async (x, title) => {
+  const me = new Client(s.base); await me.login('owner@example.com', 'long enough 1'); me.ws = x.account;
+  const { uid } = (await me.api('POST', `books/${x.uid}/duplicate`, {})).json; await me.api('PATCH', 'books/' + uid, { title, status: 'live' });
+  const set = async (more) => { const { settings } = (await me.api('GET', 'books/' + uid)).json; for (const k in more) settings[k] = typeof more[k] === 'object' ? { ...settings[k], ...more[k] } : more[k]; return me.api('PATCH', 'books/' + uid, { settings }); };
+  return { me, uid, set, account: x.account, url: (await me.api('GET', 'books/' + uid)).json.url };
+};
 const sample = async (brand) => (await s.sql('SELECT b.uid, b.slug, b.title, a.handle, a.uid AS account FROM books b JOIN accounts a ON a.id=b.account_id WHERE a.sample=1 AND a.name=?', brand))[0];
 
 try {
@@ -55,7 +62,8 @@ try {
   await owner.go('POST', '/install', { form: { site: 'Test Studio', name: 'Asha', email: 'owner@example.com', password: 'long enough 1', samples: '1', ...(mysql ? { driver: 'mysql', host: mysql.host, port: mysql.port, db: mysql.db, user: mysql.user, dbpass: mysql.password } : { driver: 'sqlite' }) } });
   await owner.token('/admin');
   const books = [await sample('Ghatam'), await sample('Vaidurya'), await sample('Kolam Tile Works')], link = (x) => `${s.base}/${x.handle}/${x.slug}`;
-  const file = await pdf('Lamps 2027', 6, 'Lamp');
+  const file = await pdf('Lamps 2027', 6, 'Lamp'); post = await postbox();
+  await owner.api('PATCH', 'settings', { mail_driver: 'smtp', smtp_host: '127.0.0.1', smtp_port: post.port, smtp_secure: 'none', mail_from: 'studio@example.com' });
 
   await Promise.all([
     part('upload', {}, async ({ c, p, ok, until }) => {
@@ -203,6 +211,55 @@ try {
       } finally { shop.close(); }
     }),
 
+    part('notes', { permissions: ['clipboard-read', 'clipboard-write'] }, async ({ c, p, ok, until }) => {
+      const x = await copyOf(books[0], 'Proof'), { me, set } = x;
+      await set({ controls: { copy: true }, notes: { mode: 'shared' } });
+      const kept = () => p.evaluate(() => window.flipbookViewer.notes.items.map((n) => [n.kind, !!n.sent, !!n.mine, n.name || ''].join())), rows = () => s.sql('SELECT n.* FROM notes n JOIN books b ON b.id=n.book_id WHERE b.uid=? ORDER BY n.id', x.uid);
+      const at = (q, i, fx, fy) => q.evaluate(([i, fx, fy]) => { const r = document.querySelectorAll('.fb-page.is-live')[i].getBoundingClientRect(); return [r.x + r.width * fx, r.y + r.height * fy]; }, [i, fx, fy]);
+      const drag = async (q, a, z) => { await q.mouse.move(...a); await q.mouse.down(); await q.mouse.move(...z, { steps: 9 }); await q.mouse.up(); };
+      // saved pages
+      await read(p, x.url + '#page=4'); await p.keyboard.press('b'); ok(await p.locator('.fv-ribbon').count() === 1 && await p.getAttribute('[data-tool=save]', 'aria-pressed') === 'true', 'a page can be saved');
+      await p.reload(); await still(p); ok(await p.locator('.fv-ribbon').count() === 1 && await p.locator('.fv-ruler path.k').count() === 1, 'and is still saved on the next visit'); await p.click('[data-tool=pages]'); await p.waitForSelector('.fv-panel h3'); const first = p.locator('.fv-thumbs').first(); ok(await first.locator('.fv-thumb').count() === 1, 'it is listed on top of the pages');
+      await p.click('[data-tool=pages]'); await p.keyboard.press('End'); await wait(900); await p.click('[data-tool=pages]'); await p.locator('.fv-thumbs').first().locator('.fv-thumb').click(); ok(await reach(p, 4), 'and opens from there', await state(p)); await p.keyboard.press('b'); ok(await p.locator('.fv-ribbon').count() === 0, 'and can be let go'); if ((await state(p)).panel) await p.keyboard.press('Escape'); await wait(400);
+      // copying text
+      await p.click('[data-tool=select]'); const words = p.locator('.fb-page.is-live .fv-words span'); await words.first().waitFor(); const long = await words.evaluateAll((l) => l.findIndex((n) => n.textContent.trim().length > 12)), w = await words.nth(long).boundingBox(), said = (await words.nth(long).textContent()).trim();
+      await drag(p, [w.x + 1, w.y + w.height / 2], [w.x + w.width - 1, w.y + w.height / 2]); await p.click('.fv-copyfloat'); const got = await p.evaluate(() => navigator.clipboard.readText()); ok(got.trim().slice(0, 10) === said.slice(0, 10), 'text can be copied from a page', [said, got]); ok((await state(p)).page.includes('4'), 'without turning it'); await p.keyboard.press('Escape'); ok(await p.locator('.fv-words').count() === 0, 'Escape ends it'); ok(await p.evaluate(() => { const r = window.flipbookViewer.root; r.scrollLeft = 200; return new Promise((f) => setTimeout(() => f(r.scrollLeft === 0), 120)); }), 'and nothing has moved');
+      // drawing and writing
+      await p.click('[data-tool=notes]'); await p.fill('.fv-dialog input', 'Meena'); await p.keyboard.press('Enter'); await p.waitForSelector('.fv-notebar'); await wait(450);
+      await drag(p, await at(p, 0, 0.2, 0.3), await at(p, 0, 0.7, 0.45)); await p.click('[data-pick=text]'); await p.mouse.click(...await at(p, 0, 0.5, 0.6)); await p.fill('.fv-card textarea', 'Price is ₹2,400 now'); await p.click('.fv-card .fv-cta');
+      ok((await state(p)).page.includes('4'), 'drawing does not turn the page'); await until('both notes reach the server', async () => (await rows()).length === 2); const r = await rows(); ok(r.map((n) => n.kind).join() === 'pen,text' && r.every((n) => n.name === 'Meena' && n.page === 4) && r[1].data.includes('2,400'), 'with their page, kind and words', r);
+      // a second reader, for a while without a connection
+      const c2 = await b.newContext({ viewport: { width: 1280, height: 800 } }), q = await c2.newPage(); await read(q, x.url + '#page=4'); await until('another reader sees them', async () => await q.locator('.fv-pin').count() === 1 && await q.locator('.fv-ink g').count() === 1);
+      await q.click('[data-tool=notes]'); await q.fill('.fv-dialog input', 'Joseph'); await q.keyboard.press('Enter'); await q.waitForSelector('.fv-notebar'); await wait(450); await c2.setOffline(true); await q.click('[data-pick=arrow]'); await drag(q, await at(q, 0, 0.8, 0.8), await at(q, 0, 0.5, 0.62)); await wait(1200); ok((await rows()).length === 2 && await q.locator('.fv-ink g').count() === 2, 'notes made without a connection wait'); await c2.setOffline(false); await until('and are sent when it is back', async () => (await rows()).length === 3);
+      await q.click('[data-pick=eraser]'); await drag(q, await at(q, 0, 0.45, 0.33), await at(q, 0, 0.45, 0.42)); await wait(200); ok(await q.locator('.fv-ink g').count() === 2, 'the eraser leaves other people’s notes alone'); await drag(q, await at(q, 0, 0.7, 0.66), await at(q, 0, 0.6, 0.78)); await until('and removes your own', async () => (await rows()).length === 2); await q.locator('.fv-tools.is-done .fv-btn').first().click(); await until('undo brings it back', async () => (await rows()).length === 3); await c2.close();
+      // done, and done by the studio
+      await p.click('.fv-tools.is-done .fv-cta'); await p.keyboard.press('ArrowRight'); await wait(900); ok(!(await state(p)).page.includes('4'), 'pages turn again after Done', await state(p));
+      await me.api('PATCH', `books/${x.uid}/notes/${r[1].uid}`, { done: true }); await p.goto(x.url + '#page=4'); await p.reload(); await still(p); await until('a note the studio has dealt with gets a tick', async () => await p.locator('.fv-pin.is-done').count() === 1); ok((await kept()).filter((k) => k.endsWith('Meena')).length === 2, 'your notes are there on the next visit', await kept());
+      // only for yourself
+      await set({ notes: { mode: 'private' } }); const c3 = await b.newContext({ viewport: { width: 1280, height: 800 } }), z = await c3.newPage(); await read(z, x.url + '#page=4'); ok(await z.locator('.fv-pin').count() === 0, 'private notes show nobody else’s'); await z.click('[data-tool=notes]'); await z.waitForSelector('.fv-notebar'); await wait(400); await drag(z, await at(z, 0, 0.2, 0.2), await at(z, 0, 0.6, 0.25)); await wait(1300); ok((await rows()).length === 3, 'and are not sent anywhere'); await z.reload(); await still(z); ok(await z.locator('.fv-ink g').count() === 1, 'but stay in the browser'); await c3.close();
+    }),
+
+    part('music', {}, async ({ c, p, ok, until }) => {
+      const x = await copyOf(books[2], 'With music'), { me, set } = x;
+      const up = await me.go('POST', '/api/assets/media?id=silence0001&i=0&of=1&name=quiet.mp3', { body: silence(4), headers: { 'X-CSRF': me.csrf, 'X-Workspace': x.account, 'Content-Type': 'application/octet-stream' } }), src = up.json?.file?.url; ok(!!src, 'a sound can be uploaded', up.text.slice(0, 200));
+      await set({ music: { src, volume: 0.5, from: 1, to: 3 } }); const plays = (q = p) => q.evaluate(() => { const m = window.flipbookViewer.music.audio; return !!m && !m.paused; });
+      await read(p, x.url); ok(!(await plays()), 'music waits for the first touch'); await p.keyboard.press('ArrowRight'); await until('then it starts', () => plays());
+      await p.click('[data-tool=sound]'); await until('the sound button stops it', async () => !(await plays())); await p.click('[data-tool=sound]'); await until('and starts it again', () => plays());
+      await p.keyboard.press('End'); await until('it pauses after its last page', async () => !(await plays())); await p.keyboard.press('Home'); await until('and comes back with its pages', () => plays());
+      await p.keyboard.press('m'); await until('the choice', async () => !(await plays())); await p.reload(); await still(p); await p.keyboard.press('ArrowRight'); await wait(500); ok(!(await plays()), 'is remembered on the next visit');
+      await set({ toolbar: 'none' }); const c2 = await b.newContext({ viewport: { width: 1000, height: 700 } }), q = await c2.newPage(); await read(q, x.url); await q.keyboard.press('ArrowRight'); await until('without a toolbar it plays as well', () => plays(q)); await q.click('.fv-solo [data-tool=sound]'); await until('and can still be silenced', async () => !(await plays(q))); await c2.close();
+    }),
+
+    part('codes', {}, async ({ p, ok, until, quiet }) => {
+      const x = await copyOf(books[1], 'For a few people'), { me } = x;
+      const r = await me.api('PATCH', 'books/' + x.uid, { visibility: 'password', access: { domains: [], by: 'email', people: ['guest@example.com', '@neelam.example'] } }); ok(r.status === 200, 'a flipbook can be for certain people', r.text.slice(0, 200));
+      await p.goto(x.url); await p.waitForSelector('.fv-lock'); ok(!(await p.content()).includes('/media/b/'), 'nobody else gets the page pictures'); await p.fill('.fv-lock input', 'stranger@example.com'); await p.keyboard.press('Enter'); await p.waitForSelector('.fv-lock input[autocomplete="one-time-code"]'); ok((await p.textContent('.fv-lock p')).includes('stranger@example.com'), 'a stranger is not told that they are not on the list');
+      await p.click('.fv-lock .fv-link'); await p.fill('.fv-lock input', 'Guest@Example.com'); await p.keyboard.press('Enter'); await p.waitForSelector('.fv-lock input[autocomplete="one-time-code"]'); const mail = await post.next('guest@example.com'), code = mail.text?.match(/\b\d{3} ?\d{3}\b/)?.[0] || ''; ok(code.length > 5, 'someone on the list gets a code', [mail.subject, mail.text?.slice(0, 200)]); ok(!post.all.some((m) => m.to === 'stranger@example.com'), 'a stranger does not');
+      await p.fill('.fv-lock input', '000000'); await p.keyboard.press('Enter'); await until('a wrong code is refused', async () => await p.locator('.fv-lock .fv-field [role=alert], .fv-lock .is-bad').count() > 0); await p.screenshot({ path: path.join(out, 'code.png') });
+      await p.fill('.fv-lock input', code); await p.keyboard.press('Enter'); await p.waitForSelector('.fv.is-ready'); ok(await p.locator('.fv-lock').count() === 0 || await until('the screen goes', async () => !(await p.locator('.fv-lock').count())), 'the code opens it'); await p.reload(); await still(p); ok(await p.locator('.fv.is-ready').count() === 1 && !(await p.locator('.fv-lock').count()), 'this browser stays open');
+      await me.api('PATCH', 'books/' + x.uid, { access: { domains: [], by: 'email', people: ['@neelam.example'] } }); await p.reload(); await p.waitForSelector('.fv-lock'); ok(true, 'until the person is taken off the list'); quiet(/403/);
+    }),
+
     part('customers', {}, async ({ c, p, ok, until }) => {
       await p.goto(s.base + '/pricing'); await p.locator('a[href^="/signup"]').first().click(); await p.waitForSelector('form[action="/signup"]');
       for (const [k, v] of Object.entries({ brand: 'Neem & Clay', handle: 'neem', name: 'Divya', email: 'divya@example.com', password: 'a quiet river 9' })) await p.fill(`[name=${k}]`, v);
@@ -221,7 +278,7 @@ try {
     })
   ]);
 } catch (e) { failed.push('stopped: ' + (e.stack || e).slice(0, 600)); }
-await b.close(); const log = s.log(); s.stop();
+await b.close(); post?.close(); const log = s.log(); s.stop();
 for (const f of failed) console.log('FAIL  ' + f);
 if (log.trim()) console.log('Server log:\n' + log.slice(0, 1500));
 console.log(`${passed} passed, ${failed.length} failed`);

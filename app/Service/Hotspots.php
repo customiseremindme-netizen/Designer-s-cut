@@ -28,6 +28,12 @@ final class Hotspots
         return preg_match('#^/media/[\w/.\-]+$#', $v) ? $v : (preg_match('#^https://#i', $v) ? Text::url($v, 800) : '');
     }
 
+    /** A web address, or a sound or film uploaded here. */
+    private static function media(string $v): string
+    {
+        return preg_match('#^/media/a/[\w/.\-]+\.(mp4|webm|mp3|m4a)$#', $v) ? $v : Text::url($v, 1000);
+    }
+
     public static function clean(array $h, int $pages): ?array
     {
         $type = $h['type'] ?? '';
@@ -46,8 +52,9 @@ final class Hotspots
             'product' => ['name' => $s('name', 200), 'code' => $s('code', 80), 'price' => $s('price', 60), 'was' => $s('was', 60), 'text' => $s('text', 2000, true), 'image' => self::pic($d['image'] ?? ''), 'url' => Text::url($s('url', 1500), 1500), 'cta' => $s('cta', 40)] + (isset($d['crop']['w']) ? ['crop' => ['x' => $f($d['crop']['x'] ?? 0), 'y' => $f($d['crop']['y'] ?? 0), 'w' => $f($d['crop']['w']), 'h' => $f($d['crop']['h'] ?? 1)]] : []),
             'image' => ['src' => self::pic($d['src'] ?? ''), 'caption' => $s('caption', 300), 'fit' => ($d['fit'] ?? '') === 'contain' ? 'contain' : 'cover'],
             'gallery' => ['images' => array_values(array_filter(array_map(static fn ($i) => ['src' => self::pic(is_array($i) ? $i['src'] ?? '' : $i), 'caption' => Text::clean(txt(is_array($i) ? $i['caption'] ?? '' : ''), 300)], array_slice((array) ($d['images'] ?? []), 0, 40)), static fn ($i) => $i['src'] !== ''))],
-            'video' => ['url' => Text::url($s('url', 1000), 1000), 'poster' => self::pic($d['poster'] ?? ''), 'autoplay' => !empty($d['autoplay'])],
-            'audio', 'iframe' => ['url' => Text::url($s('url', 1000), 1000)],
+            'video' => ['url' => self::media($s('url', 1000)), 'poster' => self::pic($d['poster'] ?? ''), 'autoplay' => !empty($d['autoplay'])],
+            'audio' => ['url' => self::media($s('url', 1000))],
+            'iframe' => ['url' => Text::url($s('url', 1000), 1000)],
             'text' => ['title' => $s('title', 200), 'text' => $s('text', 4000, true)],
         };
         $style = in_array($h['style'] ?? '', ['area', 'marker', 'button', 'embed'], true) ? $h['style'] : 'area';

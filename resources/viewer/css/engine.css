@@ -1,5 +1,5 @@
 /* Book surface. Sizes come from the engine as --pw / --ph (page width and height). */
-.fb-stage { position: absolute; inset: 0; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; outline: none; }
+.fb-stage { position: absolute; inset: 0; overflow: hidden; overflow: clip; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; outline: none; }
 .fb-book { position: absolute; left: 0; top: 0; width: 0; height: 0; }
 .fb-gl { position: absolute; inset: 0; pointer-events: none; visibility: hidden; z-index: 3; }
 .fb-bookshadow { position: absolute; left: 0; top: 0; border-radius: 3px; box-shadow: 0 1px 2px rgb(0 0 0 / .28), 0 6px 14px rgb(0 0 0 / .20), 0 26px 52px -8px rgb(0 0 0 / .38); opacity: var(--book-shadow, 1); }

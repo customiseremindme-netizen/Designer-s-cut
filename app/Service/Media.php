@@ -120,6 +120,66 @@ final class Media
         return ['uid' => $uid, 'url' => "/media/a/{$a['uid']}/$file", 'w' => $w, 'h' => $h, 'name' => $name];
     }
 
+    /** Sound or film, by its first bytes. */
+    private static function kind(string $head): ?string
+    {
+        $b = array_values(unpack('C2', $head . "\0\0") ?: [0, 0]);
+        if (substr($head, 4, 4) === 'ftyp') {
+            $brand = substr($head, 8, 4);
+            return $brand === 'qt  ' ? null : (in_array($brand, ['M4A ', 'M4B '], true) ? 'm4a' : 'mp4');
+        }
+        return match (true) {
+            str_starts_with($head, 'ID3') || ($b[0] === 0xFF && ($b[1] & 0xE6) === 0xE2) => 'mp3',
+            str_starts_with($head, "\x1A\x45\xDF\xA3") => 'webm',
+            default => null
+        };
+    }
+
+    /** Sound and film arrive in parts, so a low upload limit on the server does not matter. Returns the file after the last one. */
+    public static function storePart(array $a, string $id, int $index, int $total, string $chunk, string $name): ?array
+    {
+        if (!preg_match('/^[a-z0-9]{8,24}$/', $id) || $index < 0 || $total < 1 || $total > 400 || $index >= $total) {
+            throw new HttpError(400);
+        }
+        $dir = App::dataDir('tmp');
+        $f = "$dir/media-{$a['uid']}-$id";
+        if ($index === 0) {
+            foreach (glob("$dir/media-*") ?: [] as $old) {
+                if (filemtime($old) < time() - 86400) {
+                    @unlink($old);
+                }
+            }
+            if (self::kind(substr($chunk, 0, 32)) === null) {
+                throw new HttpError(422, substr($chunk, 4, 8) === 'ftypqt  ' ? 'That film is a MOV file, which many browsers do not play. Save it as MP4' : 'That file does not play in every browser. Use MP3 or M4A for sound, MP4 or WebM for film');
+            }
+            @unlink($f);
+        } elseif (!is_file($f)) {
+            throw new HttpError(409, 'The upload was interrupted. Start it again');
+        }
+        $max = (int) App::setting('max_upload_mb');
+        if (($index === 0 ? 0 : (int) filesize($f)) + strlen($chunk) > 1048576 * $max) {
+            @unlink($f);
+            throw new HttpError(413, "That file is larger than $max MB");
+        }
+        file_put_contents($f, $chunk, FILE_APPEND | LOCK_EX);
+        if ($index < $total - 1) {
+            return null;
+        }
+        clearstatcache(true, $f);
+        $size = (int) filesize($f);
+        try {
+            Accounts::room($a, 'storage', (int) ceil($size / 1048576));
+        } catch (HttpError $e) {
+            @unlink($f);
+            throw $e;
+        }
+        $uid = Crypto::id(16);
+        $file = $uid . '.' . self::kind((string) file_get_contents($f, false, null, 0, 32));
+        rename($f, App::dataDir('media/a/' . $a['uid']) . "/$file");
+        App::db()->insert('assets', ['uid' => $uid, 'account_id' => $a['id'], 'name' => \Cut\Core\Text::clean($name, 180), 'file' => $file, 'bytes' => $size, 'created_at' => time()]);
+        return ['uid' => $uid, 'url' => "/media/a/{$a['uid']}/$file", 'w' => 0, 'h' => 0, 'name' => $name, 'bytes' => $size];
+    }
+
     /** Preview picture for WhatsApp, Facebook and others: the cover lying on its own colour. */
     public static function social(array $b, string $dst): void
     {
