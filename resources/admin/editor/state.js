@@ -4,10 +4,10 @@
 import { signal } from '@preact/signals';
 import { api } from '../lib/api.js';
 import { boot, follow, forget, has, say } from '../lib/store.js';
+import { newId } from '../lib/files.js';
 
 const TRACKED = ['settings', 'hotspots', 'outline'];
 const clone = (x) => JSON.parse(JSON.stringify(x));
-export const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join('');
 
 export class Book {
   constructor(id) {
@@ -92,5 +92,6 @@ export function shown(b) {
   const { account } = boot.value, s = clone(b.settings), br = account.brand;
   s.accent ||= br.accent; s.controls.download = s.controls.download && has('download') && !!b.source; s.controls.embed = s.controls.embed && has('embed') && b.visibility !== 'password';
   s.enquiry.whatsapp = s.enquiry.whatsapp && !!br.whatsapp; s.enquiry.form = s.enquiry.form && has('leads');
+  if (['studio', 'shared'].includes(s.notes.mode) && !has('notes')) s.notes.mode = 'private';
   return { settings: s, title: b.title, outline: b.outline.filter((o) => o.title.trim()), hotspots: b.hotspots };
 }

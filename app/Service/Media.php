@@ -135,11 +135,56 @@ final class Media
         };
     }
 
-    /** Sound and film arrive in parts, so a low upload limit on the server does not matter. Returns the file after the last one. */
-    public static function storePart(array $a, string $id, int $index, int $total, string $chunk, string $name): ?array
+    /**
+     * Writes one piece of an upload at its place. When the connection drops, the browser cannot know whether
+     * a piece arrived and sends it again, so the same piece twice counts once. The last piece also ends the file.
+     */
+    public static function piece(string $f, int $at, string $chunk, bool $last, string $what): int
+    {
+        $max = (int) App::setting('max_upload_mb');
+        $end = $at + strlen($chunk);
+        if ($at < 0 || ($at > 0 && !is_file($f))) {
+            throw new HttpError(409, 'The upload was interrupted. Start it again');
+        }
+        if ($end > 1048576 * $max) {
+            @unlink($f);
+            throw new HttpError(413, "$what is larger than $max MB");
+        }
+        $h = fopen($f, 'c+b') ?: throw new HttpError(500);
+        try {
+            flock($h, LOCK_EX);
+            $have = fstat($h)['size'];
+            if ($have < $at) {
+                throw new HttpError(409, 'The upload was interrupted. Start it again');
+            }
+            fseek($h, $at);
+            // A late copy of an old piece must not cut off what came after it.
+            if ($have < $end || stream_get_contents($h, strlen($chunk)) !== $chunk) {
+                ftruncate($h, $at);
+                fseek($h, $at);
+                if (fwrite($h, $chunk) !== strlen($chunk) || !fflush($h)) {
+                    throw new HttpError(507, 'The server has no room left for this file');
+                }
+            }
+            $last && ftruncate($h, $end);
+        } finally {
+            flock($h, LOCK_UN);
+            fclose($h);
+        }
+        clearstatcache(true, $f);
+        return $end;
+    }
+
+    /** One piece of a sound or film. Null until the last one, then the stored file. */
+    public static function storePart(array $a, string $id, int $index, int $total, int $at, string $chunk, string $name): ?array
     {
         if (!preg_match('/^[a-z0-9]{8,24}$/', $id) || $index < 0 || $total < 1 || $total > 400 || $index >= $total) {
             throw new HttpError(400);
+        }
+        // The stored file keeps a name that follows from the upload, so a repeated last piece finds it.
+        $uid = Crypto::idFor("asset:{$a['uid']}:$id", 16);
+        if ($was = App::db()->one('SELECT * FROM assets WHERE uid=? AND account_id=?', [$uid, $a['id']])) {
+            return self::assetOut($a, $was);
         }
         $dir = App::dataDir('tmp');
         $f = "$dir/media-{$a['uid']}-$id";
@@ -152,32 +197,29 @@ final class Media
             if (self::kind(substr($chunk, 0, 32)) === null) {
                 throw new HttpError(422, substr($chunk, 4, 8) === 'ftypqt  ' ? 'That film is a MOV file, which many browsers do not play. Save it as MP4' : 'That file does not play in every browser. Use MP3 or M4A for sound, MP4 or WebM for film');
             }
-            @unlink($f);
-        } elseif (!is_file($f)) {
-            throw new HttpError(409, 'The upload was interrupted. Start it again');
         }
-        $max = (int) App::setting('max_upload_mb');
-        if (($index === 0 ? 0 : (int) filesize($f)) + strlen($chunk) > 1048576 * $max) {
-            @unlink($f);
-            throw new HttpError(413, "That file is larger than $max MB");
-        }
-        file_put_contents($f, $chunk, FILE_APPEND | LOCK_EX);
-        if ($index < $total - 1) {
+        $last = $index === $total - 1;
+        $size = self::piece($f, $at, $chunk, $last, 'That file');
+        if (!$last) {
             return null;
         }
-        clearstatcache(true, $f);
-        $size = (int) filesize($f);
         try {
             Accounts::room($a, 'storage', (int) ceil($size / 1048576));
         } catch (HttpError $e) {
             @unlink($f);
             throw $e;
         }
-        $uid = Crypto::id(16);
         $file = $uid . '.' . self::kind((string) file_get_contents($f, false, null, 0, 32));
         rename($f, App::dataDir('media/a/' . $a['uid']) . "/$file");
-        App::db()->insert('assets', ['uid' => $uid, 'account_id' => $a['id'], 'name' => \Cut\Core\Text::clean($name, 180), 'file' => $file, 'bytes' => $size, 'created_at' => time()]);
-        return ['uid' => $uid, 'url' => "/media/a/{$a['uid']}/$file", 'w' => 0, 'h' => 0, 'name' => $name, 'bytes' => $size];
+        $row = ['uid' => $uid, 'account_id' => $a['id'], 'name' => \Cut\Core\Text::clean($name, 180), 'file' => $file, 'bytes' => $size, 'created_at' => time()];
+        App::db()->insert('assets', $row);
+        return self::assetOut($a, $row + ['w' => 0, 'h' => 0]);
+    }
+
+    /** What the panel knows about a picture, sound or film. */
+    public static function assetOut(array $a, array $r): array
+    {
+        return ['uid' => $r['uid'], 'url' => "/media/a/{$a['uid']}/{$r['file']}", 'name' => $r['name'], 'w' => (int) $r['w'], 'h' => (int) $r['h'], 'bytes' => (int) $r['bytes']];
     }
 
     /** Preview picture for WhatsApp, Facebook and others: the cover lying on its own colour. */
@@ -195,22 +237,39 @@ final class Media
             return;
         }
         [$W, $H] = [1200, 630];
-        $o = imagecreatetruecolor($W, $H);
-        [$r, $g, $bl] = sscanf($b['tint'] ?: '#17614e', '#%02x%02x%02x');
-        for ($y = 0; $y < $H; $y++) {
-            $k = 1.04 - 0.2 * $y / $H;
-            imageline($o, 0, $y, $W, $y, imagecolorallocate($o, (int) min(255, $r * $k), (int) min(255, $g * $k), (int) min(255, $bl * $k)));
+        $s = min(536 / imagesy($im), 940 / imagesx($im));
+        [$w, $h] = [(int) round(imagesx($im) * $s), (int) round(imagesy($im) * $s)];
+        [$x, $y] = [intdiv($W - $w, 2), intdiv($H - $h, 2) - 5];
+        // The ground has the colour of the cover and two shadows, one wide and one close to the paper. The shadow of
+        // a rectangle is the product of its two directions, so a quarter of the size is enough: enlarging keeps it soft.
+        [$gw, $gh] = [intdiv($W, 4), (int) ceil($H / 4)];
+        $soft = static fn (int $n, float $a, float $b, float $blur): array => array_map(static fn ($v) => (tanh(($v * 4 + 2 - $a) / $blur) - tanh(($v * 4 + 2 - $b) / $blur)) / 2, range(0, $n - 1));
+        $far = [$soft($gw, $x + 10, $x + $w - 10, 46), $soft($gh, $y + 40, $y + $h + 26, 40)];
+        $near = [$soft($gw, $x + 1, $x + $w + 3, 9), $soft($gh, $y + 6, $y + $h + 6, 9)];
+        [$r, $g, $l] = sscanf($b['tint'] ?: '#17614e', '#%02x%02x%02x');
+        $ground = imagecreatetruecolor($gw, $gh);
+        for ($v = 0; $v < $gh; $v++) {
+            $light = 1.05 - 0.09 * $v / $gh;
+            for ($u = 0; $u < $gw; $u++) {
+                $k = $light * (1 - 0.4 * $far[0][$u] * $far[1][$v]) * (1 - 0.34 * $near[0][$u] * $near[1][$v]);
+                imagesetpixel($ground, $u, $v, (min(255, (int) ($r * $k)) << 16) | (min(255, (int) ($g * $k)) << 8) | min(255, (int) ($l * $k)));
+            }
         }
-        $w = imagesx($im);
-        $h = imagesy($im);
-        $s = min(540 / $h, 940 / $w);
-        [$tw, $th] = [(int) ($w * $s), (int) ($h * $s)];
-        [$x, $y] = [intdiv($W - $tw, 2), intdiv($H - $th, 2)];
+        $o = imagescale($ground, $W, $H, IMG_BICUBIC);
         imagealphablending($o, true);
-        for ($i = 26; $i > 0; $i--) {
-            imagefilledrectangle($o, $x - $i, $y - $i + 14, $x + $tw + $i, $y + $th + $i + 14, imagecolorallocatealpha($o, 0, 0, 0, 125));
+        // The edges of the pages behind the cover.
+        for ($n = (int) $b['page_count'] > 2 ? 4 : 0; $n > 0; $n--) {
+            imagefilledrectangle($o, $x + 8, $y + $n - 1, $x + $w - 1 + $n, $y + $h - 1 + intdiv($n, 2), imagecolorallocate($o, ...($n % 2 ? [246, 244, 240] : [196, 190, 182])));
         }
-        imagecopyresampled($o, $im, $x, $y, 0, 0, $tw, $th, $w, $h);
-        imagejpeg($o, $dst, 86);
+        imagecopyresampled($o, $im, $x, $y, 0, 0, $w, $h, imagesx($im), imagesy($im));
+        // The fold beside the spine: a shadow, light on the bend, and the crease.
+        $fold = (int) round(min($w, $h) * 0.075);
+        for ($n = 0; $n < $fold; $n++) {
+            $t = $n / $fold;
+            foreach ([[0, 0.26 * exp(-(($t / 0.2) ** 2)) + 0.17 * exp(-((($t - 0.66) / 0.13) ** 2))], [255, 0.2 * exp(-((($t - 0.36) / 0.13) ** 2))]] as [$c, $k]) {
+                imageline($o, $x + $n, $y, $x + $n, $y + $h - 1, imagecolorallocatealpha($o, $c, $c, $c, (int) round(127 * (1 - $k))));
+            }
+        }
+        imagejpeg($o, $dst, 88);
     }
 }

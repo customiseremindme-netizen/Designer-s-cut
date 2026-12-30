@@ -6,7 +6,8 @@ import { ago, num, size } from '../lib/format.js';
 import { Button, CopyField, Dialog, Icon, Loaded, Page, Section, Segment, Select, Status, Text, Toggle, useForm, ask } from '../ui/kit.jsx';
 import { STATES } from './billing.jsx';
 import { Invited } from './team.jsx';
-import { Design, Controls } from '../editor/design.jsx';
+import { Design, Controls, Group } from '../editor/design.jsx';
+import { Who } from '../editor/notes.jsx';
 import { Preview } from '../editor/preview.jsx';
 import { shown } from '../editor/state.js';
 import { iCheckCircle, iWarningCircle, iUserPlus, iTrash, iDownloadSimple, iPaperPlaneTilt, iArrowsClockwise } from '../../shared/icons.js';
@@ -70,7 +71,7 @@ function Invoices({ d }) {
 function Flipbooks({ d }) {
   const f = useSettings(d, ['viewer']), books = useLoad('books', () => api.get('books')), b = books.data?.books.find((x) => x.pages > 0 && x.status !== 'draft') || books.data?.books.find((x) => x.pages > 0), full = useLoad('book:' + (b?.uid || 'none'), () => (b ? api.get('books/' + b.uid) : Promise.resolve({}))), [tab, setTab] = useState('design'), s = f.v.viewer, brand = boot.value.account.brand;
   const many = (o) => { const n = JSON.parse(JSON.stringify(s)); for (const [k, v] of Object.entries(o)) n[k] = typeof v === 'object' && v ? { ...n[k], ...v } : v; f.set('viewer')(n); }, set = (path, v) => { const n = JSON.parse(JSON.stringify(s)), ks = path.split('.'), last = ks.pop(); let o = n; for (const k of ks) o = o[k]; o[last] = v; f.set('viewer')(n); };
-  return <><div class="defaults"><div class="defaults-panel"><p class="soft">Every new flipbook, yours and your customers’, starts like this. Flipbooks that exist already do not change.</p><Segment wide value={tab} onChange={setTab} options={[['design', 'Look'], ['controls', 'Controls']]} />{tab === 'design' ? <Design s={s} set={set} many={many} tint={b?.tint} accent={brand.accent} /> : <Controls s={s} set={set} />}</div>
+  return <><div class="defaults"><div class="defaults-panel"><p class="soft">Every new flipbook, yours and your customers’, starts like this. Flipbooks that exist already do not change.</p><Segment wide value={tab} onChange={setTab} options={[['design', 'Look'], ['controls', 'Controls']]} />{tab === 'design' ? <Design s={s} set={set} many={many} tint={b?.tint} accent={brand.accent} /> : <><Controls s={s} set={set} /><Group title="Notes on the pages"><Who s={s} set={set} /></Group></>}</div>
     <div class="defaults-view">{full.data?.uid ? <Preview uid={full.data.uid} state={shown({ ...full.data, settings: s })} /> : <p class="soft">Add a flipbook to see a preview here.</p>}</div></div><SaveBar f={f} /></>;
 }
 

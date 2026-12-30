@@ -28,16 +28,18 @@ let guard = null;
 export const setGuard = (f) => { guard = f; };
 export function go(to, replace = false) {
   if (guard && !guard()) return;
-  const [p] = to.split('?');
-  if (location.pathname + location.search !== to) history[replace ? 'replaceState' : 'pushState'](null, '', to);
-  path.value = p.replace(/\/+$/, '') || '/admin'; scrollTo(0, 0);
+  const [p] = to.split(/[?#]/), next = p.replace(/\/+$/, '') || '/admin', part = location.hash;
+  if (location.pathname + location.search + location.hash !== to) history[replace ? 'replaceState' : 'pushState'](null, '', to);
+  // On the page that is already open, a link to a part of it only changes the end of the address.
+  if (path.value === next && location.hash !== part) dispatchEvent(new HashChangeEvent('hashchange'));
+  path.value = next; scrollTo(0, 0);
 }
 addEventListener('popstate', () => { path.value = location.pathname.replace(/\/+$/, '') || '/admin'; });
 addEventListener('click', (e) => {
   const a = e.target.closest?.('a[href]');
   if (!a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || a.target || a.hasAttribute('download')) return;
   const u = new URL(a.href, location.href);
-  if (u.origin === location.origin && /^\/admin(\/|$)/.test(u.pathname) && !u.pathname.startsWith('/admin/preview')) { e.preventDefault(); go(u.pathname + u.search); }
+  if (u.origin === location.origin && /^\/admin(\/|$)/.test(u.pathname) && !u.pathname.startsWith('/admin/preview')) { e.preventDefault(); go(u.pathname + u.search + u.hash); }
 });
 
 // ------------------------------------------------------------------ short messages

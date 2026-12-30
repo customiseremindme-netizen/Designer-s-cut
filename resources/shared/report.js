@@ -40,20 +40,20 @@ function tooltip(host) {
 }
 const asTable = (cap, head, rows) => h('details.rp-table', {}, h('summary', { text: 'Show the numbers' }), h('div.rp-scroll', {}, h('table', {}, h('caption.sr', { text: cap }), h('thead', {}, h('tr', {}, head.map((t) => h('th', { scope: 'col', text: t })))), h('tbody', {}, rows.map((r) => h('tr', {}, r.map((c, i) => h(i ? 'td' : 'th', i ? { text: c } : { scope: 'row', text: c }))))))));
 
-/** Visits over time: one series, so a line with a light wash. */
+/** Visits over time: one series, so a line with a light wash. The last day is today and still filling up, so its part is dotted. */
 export function visitsChart(series) {
   const weekly = series.length > 120, points = [];
   if (weekly) for (let i = series.length % 7; i < series.length; i += 7) { const w = series.slice(i, i + 7); points.push({ from: w[0].day, to: w[w.length - 1].day, n: w.reduce((a, x) => a + x.n, 0) }); } else for (const x of series) points.push({ from: x.day, n: x.n });
   const max = Math.max(...points.map((p) => p.n)), ticks = steps(max), top = ticks[ticks.length - 1], H = 220, pad = { t: 12, b: 28, l: 44, r: 10 };
-  const label = (p) => (p.to ? `${say(at(p.from), short)} to ${say(at(p.to), short)}` : say(at(p.from), long));
+  const open = !weekly && points.length > 2, label = (p) => (p.to ? `${say(at(p.from), short)} to ${say(at(p.to), short)}` : say(at(p.from), long) + (open && p === points[points.length - 1] ? ', so far' : ''));
   const best = points.reduce((a, p) => (p.n > a.n ? p : a), points[0]);
   const plot = h('div.rp-plot', { tabindex: 0, role: 'img', 'aria-label': `Visits ${weekly ? 'per week' : 'per day'}. Most: ${plural(best.n, 'visit')} on ${label(best)}. Use the arrow keys to read each value.` });
   const art = h('div'); plot.append(art); const tip = tooltip(plot); let W = 0, i = -1, x, y;
   const draw = () => {
     W = plot.clientWidth; if (!W) return;
     x = (k) => pad.l + (points.length > 1 ? (k / (points.length - 1)) * (W - pad.l - pad.r) : (W - pad.l - pad.r) / 2); y = (v) => pad.t + (1 - v / top) * (H - pad.t - pad.b);
-    const line = points.map((p, k) => `${k ? 'L' : 'M'}${x(k).toFixed(1)} ${y(p.n).toFixed(1)}`).join(''), last = points.length - 1, want = Math.max(2, Math.min(points.length, Math.floor(W / 110))), marks = [...new Set(Array.from({ length: want }, (_, k) => Math.round((k / (want - 1)) * last)))];
-    art.innerHTML = `<svg width="${W}" height="${H}" aria-hidden="true">${ticks.map((t) => `<path class="rp-grid" d="M${pad.l} ${y(t).toFixed(1)}H${W - pad.r}"/><text class="rp-axis" x="${pad.l - 10}" y="${y(t) + 4}" text-anchor="end">${compact(t)}</text>`).join('')}${marks.map((k) => `<text class="rp-axis" x="${x(k)}" y="${H - 6}" text-anchor="${k === 0 && points.length > 1 ? 'start' : k === last && last ? 'end' : 'middle'}">${say(at(points[k].from), short)}</text>`).join('')}<path class="rp-wash" d="${line}L${x(last)} ${y(0)}L${x(0)} ${y(0)}Z"/><path class="rp-line" d="${line}"/><path class="rp-cross" d="M0 ${pad.t}V${y(0)}" visibility="hidden"/><circle class="rp-dot" r="4.5" visibility="hidden"/>${points.length === 1 ? `<circle class="rp-dot" r="4.5" cx="${x(0)}" cy="${y(points[0].n)}"/>` : ''}</svg>`;
+    const spot = (k) => `${x(k).toFixed(1)} ${y(points[k].n).toFixed(1)}`, last = points.length - 1, end = open ? last - 1 : last, line = 'M' + points.slice(0, end + 1).map((_, k) => spot(k)).join('L'), want = Math.max(2, Math.min(points.length, Math.floor(W / 110))), marks = [...new Set(Array.from({ length: want }, (_, k) => Math.round((k / (want - 1)) * last)))];
+    art.innerHTML = `<svg width="${W}" height="${H}" aria-hidden="true">${ticks.map((t) => `<path class="rp-grid" d="M${pad.l} ${y(t).toFixed(1)}H${W - pad.r}"/><text class="rp-axis" x="${pad.l - 10}" y="${y(t) + 4}" text-anchor="end">${compact(t)}</text>`).join('')}${marks.map((k) => `<text class="rp-axis" x="${x(k)}" y="${H - 6}" text-anchor="${k === 0 && points.length > 1 ? 'start' : k === last && last ? 'end' : 'middle'}">${say(at(points[k].from), short)}</text>`).join('')}<path class="rp-wash" d="${line}L${x(end)} ${y(0)}L${x(0)} ${y(0)}Z"/><path class="rp-line" d="${line}"/>${open ? `<path class="rp-line is-open" d="M${spot(end)}L${spot(last)}"/>` : ''}<path class="rp-cross" d="M0 ${pad.t}V${y(0)}" visibility="hidden"/><circle class="rp-dot" r="4.5" visibility="hidden"/>${points.length === 1 ? `<circle class="rp-dot" r="4.5" cx="${x(0)}" cy="${y(points[0].n)}"/>` : ''}</svg>`;
   };
   const point = (k) => {
     i = Math.max(0, Math.min(points.length - 1, k)); const p = points[i], c = art.querySelector('.rp-cross'), d = art.querySelector('.rp-dot'); if (!c) return;

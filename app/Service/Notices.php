@@ -9,9 +9,9 @@ use Cut\Core\{App, Auth, Mailer, View};
 final class Notices
 {
     /** $lines: paragraphs. $button: [text, url]. $rows: [label, value] pairs. */
-    private static function mail(string $to, string $subject, array $lines, ?array $button = null, array $rows = [], string $reply = '', ?array $brand = null): bool
+    private static function mail(string $to, string $subject, array $lines, ?array $button = null, array $rows = [], string $reply = ''): bool
     {
-        return Mailer::send($to, $subject, View::render('mail/plain', ['subject' => $subject, 'lines' => $lines, 'button' => $button, 'rows' => $rows, 'brand' => $brand]), $reply);
+        return Mailer::send($to, $subject, View::render('mail/plain', ['subject' => $subject, 'lines' => $lines, 'button' => $button, 'rows' => $rows]), $reply);
     }
 
     private static function owner(): string
@@ -78,10 +78,12 @@ final class Notices
         }
     }
 
-    /** The code that opens a catalogue for people on its list. */
+    /** The code that opens a catalogue for people on its list. Readers know the customer, not us, so it carries their name. */
     public static function code(array $a, array $book, string $to, string $code): void
     {
-        self::mail($to, "$code opens “{$book['title']}”", ["Your code for “{$book['title']}” is:", $code, 'Type it where you were asked for it. It works for ten minutes. If you did not ask for a code, you can ignore this email.'], null, [], '', $a['brand']);
+        $as = Books::brand($a, $book);
+        $lines = ['Type this code where you were asked for it. It works for ten minutes.', 'If you did not ask for a code, you can ignore this email.'];
+        Mailer::send($to, "$code opens “{$book['title']}”", View::render('mail/plain', ['subject' => "Your code for “{$book['title']}”", 'lines' => $lines, 'button' => null, 'rows' => [], 'as' => $as, 'code' => $code]), $as['email'], false, $as['name']);
     }
 
     public static function claimed(array $a, array $p): void

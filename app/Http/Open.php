@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace Cut\Http;
 
 use Cut\Core\{App, Crypto, HttpError, Request, Response, Text, Throttle};
-use Cut\Service\{Accounts, Billing, Books, Leads, Notes, Notices, Razorpay, Stats, Upkeep};
+use Cut\Service\{Accounts, Billing, Books, Leads, Media, Notes, Notices, Razorpay, Stats, Upkeep};
 
 /** Addresses that readers' browsers call: statistics, forms, passwords, downloads, payment webhooks. */
 final class Open
@@ -34,6 +34,9 @@ final class Open
         if (preg_match('#^pdf/([a-z0-9]+)$#', $path, $m)) {
             self::pdf($m[1]);
         }
+        if (preg_match('#^cover/([a-z0-9]+)\.jpg$#', $path, $m)) {
+            self::cover($m[1]);
+        }
         throw new HttpError(404);
     }
 
@@ -46,6 +49,23 @@ final class Open
             throw new HttpError(404);
         }
         return [$b, $a];
+    }
+
+    /**
+     * The cover as a picture at an address that never changes, for emails and newsletters.
+     * The addresses of the pages do change, whenever access to a flipbook does.
+     */
+    private static function cover(string $uid): never
+    {
+        [$b] = self::book($uid);
+        $f = Media::dir($b['token']) . '/og.jpg';
+        if ($b['visibility'] !== 'password' && !is_file($f)) {
+            Media::social($b, $f);
+        }
+        if ($b['visibility'] === 'password' || !is_file($f)) {
+            throw new HttpError(404);
+        }
+        Response::file($f, 'image/jpeg', 'public, max-age=3600');
     }
 
     private static function track(): never

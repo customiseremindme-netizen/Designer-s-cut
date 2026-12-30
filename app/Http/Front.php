@@ -347,7 +347,7 @@ final class Front
     private static function next(): string
     {
         $n = txt($_POST['next'] ?? $_GET['next'] ?? '');
-        return preg_match('#^/(admin|invoice)(/[\w/\-]*)?$#', $n) ? $n : '/admin';
+        return preg_match('~^/(admin|invoice)(/[\w/\-]*)?(#[a-z]{1,20})?$~D', $n) ? $n : '/admin';
     }
 
     private static function login(): never

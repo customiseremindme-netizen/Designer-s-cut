@@ -1,6 +1,7 @@
 /** How a flipbook looks and moves. Used in the editor and for the starting style of new flipbooks. */
 import { useState } from 'preact/hooks';
-import { Button, Color, Icon, Range, Segment, Select, Toggle, cx } from '../ui/kit.jsx';
+import { Button, Color, Icon, Range, Segment, Select, Text, Toggle, cx } from '../ui/kit.jsx';
+import { Media } from '../ui/media.jsx';
 import { Picture } from '../ui/picture.jsx';
 import { iCaretDown } from '../../shared/icons.js';
 
@@ -67,14 +68,26 @@ export function Design({ s, set, many, tint, accent, landscape }) {
   </>;
 }
 
-const CONTROLS = [['title', 'Title'], ['search', 'Search the text'], ['contents', 'Contents list'], ['thumbs', 'All pages'], ['zoom', 'Zoom'], ['fullscreen', 'Full screen'], ['share', 'Share'], ['embed', 'Embed code in the share panel'], ['download', 'Download the PDF'], ['print', 'Print'], ['sound', 'Sound switch'], ['autoplay', 'Play by itself'], ['arrows', 'Arrows beside the book'], ['ruler', 'Page ruler']];
+const CONTROLS = [['title', 'Title'], ['search', 'Search the text'], ['contents', 'Contents list'], ['thumbs', 'All pages'], ['zoom', 'Zoom'], ['fullscreen', 'Full screen'], ['saved', 'Save pages', 'Readers mark pages and find them again.'], ['copy', 'Copy text', 'Readers can select the words on a page.'], ['share', 'Share'], ['embed', 'Embed code in the share panel'], ['download', 'Download the PDF'], ['print', 'Print'], ['sound', 'Sound switch'], ['autoplay', 'Play by itself'], ['arrows', 'Arrows beside the book'], ['ruler', 'Page ruler']];
+const share = (v) => Math.round(v * 100) + '%';
+
+/** A tune behind the pages, all through or only for some of them. */
+function Music({ m, set, pages }) {
+  const n = (k) => (v) => { if (v !== '' || k === 'to') set('music.' + k, v === '' ? 0 : Math.max(1, Math.min(pages, Math.round(+v) || 1))); };
+  return <>
+    <Media kind="sound" label="Background music" value={m.src} onChange={(v) => set('music.src', v)} hint={m.src ? 'It starts with the reader’s first touch, and pauses for films. The sound switch turns it off.' : 'Use music you have the rights to.'} />
+    {m.src && <><Range label="Music volume" value={m.volume} step={0.05} onChange={(v) => set('music.volume', v)} show={share} />
+      {pages > 1 && <div class="pair"><Text label="From page" type="number" min="1" max={pages} value={m.from} onInput={n('from')} /><Text label="To page" type="number" min="1" max={pages} value={m.to || ''} placeholder="The last" onInput={n('to')} error={m.to && m.to < m.from ? 'This is before it starts.' : null} /></div>}
+      <Toggle label="Start again at the end" on={m.loop} onChange={(v) => set('music.loop', v)} /></>}
+  </>;
+}
 
 export function Controls({ s, set, need, source = true, pages }) {
   const c = (k) => (v) => set('controls.' + k, v);
   return <>
     <Group title="Toolbar">
       <fieldset class="bars" aria-label="Toolbar">{[['split', 'Top and bottom'], ['bottom', 'Bottom'], ['minimal', 'Minimal'], ['none', 'None']].map(([v, t]) => <label><input type="radio" name="bar" checked={s.toolbar === v} onChange={() => set('toolbar', v)} /><span><i class={'is-' + v} />{t}</span></label>)}</fieldset>
-      {s.toolbar !== 'none' && <div>{CONTROLS.map(([k, t]) => <Toggle label={t} hint={k === 'download' && !source ? 'The original PDF is not stored for this flipbook.' : null} on={s.controls[k]} onChange={c(k)} disabled={k === 'download' && !source} locked={k === 'download' ? need?.('download') : k === 'embed' ? need?.('embed') : null} />)}</div>}
+      {s.toolbar !== 'none' && <div>{CONTROLS.map(([k, t, about]) => <Toggle label={t} hint={k === 'download' && !source ? 'The original PDF is not stored for this flipbook.' : about} on={s.controls[k]} onChange={c(k)} disabled={k === 'download' && !source} locked={k === 'download' ? need?.('download') : k === 'embed' ? need?.('embed') : null} />)}</div>}
       <Toggle label="Your logo" on={s.logo.show} onChange={(v) => set('logo.show', v)} />
     </Group>
     <Group title="Turning pages">
@@ -85,8 +98,11 @@ export function Controls({ s, set, need, source = true, pages }) {
       <Toggle label="Put the page number in the address" hint="So a copied link opens the same page." on={s.deepLink} onChange={(v) => set('deepLink', v)} />
       {pages > 1 && <Range label="Opens at page" value={Math.min(s.start, pages)} min={1} max={pages} step={1} onChange={(v) => set('start', v)} />}
     </Group>
-    <Group title="Sound and autoplay">
-      <Toggle label="Page sound" on={s.sound.on} onChange={(v) => set('sound.on', v)} />{s.sound.on && <Range label="Volume" value={s.sound.volume} step={0.05} onChange={(v) => set('sound.volume', v)} show={(v) => Math.round(v * 100) + '%'} />}
+    <Group title="Sound">
+      <Toggle label="Page sound" on={s.sound.on} onChange={(v) => set('sound.on', v)} />{s.sound.on && <Range label="Volume" value={s.sound.volume} step={0.05} onChange={(v) => set('sound.volume', v)} show={share} />}
+      {pages > 0 && <Music m={s.music} set={set} pages={pages} />}
+    </Group>
+    <Group title="Playing by itself">
       <Toggle label="Start playing by itself" hint="For shop windows and event screens." on={s.autoplay.on} onChange={(v) => set('autoplay.on', v)} />{s.autoplay.on && <><Range label="Seconds on each page" value={s.autoplay.seconds} min={2} max={60} step={1} onChange={(v) => set('autoplay.seconds', v)} /><Toggle label="Start again at the end" on={s.autoplay.loop} onChange={(v) => set('autoplay.loop', v)} /></>}
     </Group>
     <Group title="Product enquiries">

@@ -42,10 +42,10 @@ export function reach(n, x, y, ratio) {
 
 /** Strokes made in one go belong together: a word in handwriting, a sketch. */
 export function groups(list) {
-  const out = [];
+  const out = [], last = new Map();
   for (const n of [...list].sort((a, b) => a.page - b.page || a.at - b.at)) {
-    const last = out[out.length - 1], who = n.mine ? '' : n.reader || n.name || '-';
-    if (last && (n.kind === 'pen' || n.kind === 'marker') && last.kind === n.kind && last.page === n.page && last.who === who && last.done === !!n.done && n.at - last.at < 90) { last.items.push(n); last.at = n.at; } else out.push({ id: n.id, page: n.page, kind: n.kind, who, name: n.name || '', done: !!n.done, mine: !!n.mine, at: n.at, items: [n] });
+    const who = n.mine ? '' : n.reader || n.name || '-', key = [n.page, who, n.kind, !!n.done].join('|'), g = last.get(key);
+    if (g && (n.kind === 'pen' || n.kind === 'marker') && n.at - g.at < 90) { g.items.push(n); g.at = n.at; } else { const x = { id: n.id, page: n.page, kind: n.kind, who, name: n.name || '', done: !!n.done, mine: !!n.mine, at: n.at, items: [n] }; out.push(x); last.set(key, x); }
   }
   return out;
 }

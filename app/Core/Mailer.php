@@ -17,7 +17,8 @@ final class Mailer
     }
 
     /** Returns true when the message was handed over. Failures are logged, never shown to visitors. */
-    public static function send(string $to, string $subject, string $html, string $replyTo = '', bool $throw = false): bool
+    /** $as: the name a reader knows, when the message comes from one of our customers. */
+    public static function send(string $to, string $subject, string $html, string $replyTo = '', bool $throw = false, string $as = ''): bool
     {
         $to = Text::email($to);
         if ($to === '' || !self::ready()) {
@@ -27,7 +28,7 @@ final class Mailer
             return false;
         }
         $from = self::from();
-        $name = (string) (App::setting('mail_name') ?: App::name());
+        $name = $as !== '' ? $as : (string) (App::setting('mail_name') ?: App::name());
         // Words in other scripts are encoded in short pieces, as mail servers expect.
         $enc = static fn (string $s): string => preg_match('/[^\x20-\x7e]/', $s) ? implode("\r\n ", array_map(static fn ($x) => '=?UTF-8?B?' . base64_encode($x) . '?=', mb_str_split($s, 11))) : $s;
         $who = static fn (string $s): string => preg_match('/[^\x20-\x7e]/', $s) ? $enc($s) : '"' . addcslashes($s, '"\\') . '"';

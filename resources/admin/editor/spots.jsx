@@ -3,10 +3,11 @@ import { useState, useEffect, useRef, useLayoutEffect } from 'preact/hooks';
 import { boot, has, go, say } from '../lib/store.js';
 import { bare, plural } from '../lib/format.js';
 import { Button, Color, Icon, Menu, Segment, Text, Toggle, Field, ask, cx } from '../ui/kit.jsx';
+import { Media, kept } from '../ui/media.jsx';
 import { Picture, PictureDialog } from '../ui/picture.jsx';
 import { Sortable } from '../ui/sortable.jsx';
 import { Group } from './design.jsx';
-import { newId } from './state.js';
+import { newId } from '../lib/files.js';
 import { iTag, iLinkSimple, iBookOpen, iWhatsappLogo, iPhone, iEnvelopeSimple, iPlay, iImage, iImages, iTextAlignLeft, iMusicNotes, iFrameCorners, iCopy, iTrash, iCaretDown, iCaretLeft, iCaretRight, iMagnifyingGlassPlus, iMagnifyingGlassMinus, iLockSimple, iArrowLeft, iStack, iDotsSixVertical, iPlus, iX } from '../../shared/icons.js';
 
 /** type: name, picture, what it does, how it looks at first, width as a share of the page, shape (width over height). */
@@ -21,7 +22,7 @@ const FITS = { product: ['marker', 'area'], link: ['area', 'button', 'marker'], 
 export const free = (k) => ['link', 'page'].includes(k) || has('interactive');
 const larger = () => say('This is part of a larger plan.', { action: { text: 'See plans', run: () => go('/admin/billing') } });
 
-export const nameOf = (h) => h.label || (h.type === 'product' ? h.data.name : h.type === 'page' ? `Page ${h.data.page || 1}` : h.type === 'text' ? h.data.title : h.type === 'email' ? h.data.email : ['phone', 'whatsapp'].includes(h.type) ? h.data.phone : bare(h.data.url)) || KINDS[h.type][0];
+export const nameOf = (h) => h.label || (h.type === 'product' ? h.data.name : h.type === 'page' ? `Page ${h.data.page || 1}` : h.type === 'text' ? h.data.title : h.type === 'email' ? h.data.email : ['phone', 'whatsapp'].includes(h.type) ? h.data.phone : kept(h.data.url) ? '' : bare(h.data.url)) || KINDS[h.type][0];
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), r5 = (v) => Math.round(v * 1e5) / 1e5;
 const tidy = (o) => { const w = clamp(o.w, 0.012, 1), h = clamp(o.h, 0.008, 1); return { x: r5(clamp(o.x, 0, 1 - w)), y: r5(clamp(o.y, 0, 1 - h)), w: r5(w), h: r5(h) }; };
 /** What is wrong or missing, so nothing is published half done. */
@@ -30,7 +31,7 @@ export function lacks(h, pages) {
   if (h.type === 'link' && !d.url) return 'Add the address it opens.'; if (h.type === 'page' && (!d.page || d.page > pages)) return 'Choose the page it goes to.';
   if (h.type === 'product' && !d.name) return 'Give the product a name.'; if (h.type === 'whatsapp' && !d.phone) return 'Add the WhatsApp number.'; if (h.type === 'phone' && !d.phone) return 'Add the phone number.';
   if (h.type === 'email' && !d.email) return 'Add the email address.'; if (h.type === 'image' && !d.src) return 'Choose a picture.'; if (h.type === 'gallery' && !d.images?.length) return 'Add some pictures.';
-  if (['video', 'audio', 'iframe'].includes(h.type) && !d.url) return 'Add its address.'; if (h.type === 'text' && !d.text) return 'Write the text.'; return '';
+  if (h.type === 'video' && !d.url) return 'Add its address, or upload a film.'; if (h.type === 'audio' && !d.url) return 'Upload a sound, or add its address.'; if (h.type === 'iframe' && !d.url) return 'Add its address.'; if (h.type === 'text' && !d.text) return 'Write the text.'; return '';
 }
 /** The starting contents of a new one, from what is known about the brand. */
 function begin(type, page, pages) {
@@ -150,8 +151,8 @@ function Fields({ bk, b, h }) {
     case 'whatsapp': return <><Tel label="WhatsApp number" value={d.phone} onChange={set('phone')} />{t('text', 'Message that is already typed', { area: 2, placeholder: `Hello, I am looking at ${b.title}.` })}</>;
     case 'image': return <><Picture label="Picture" value={d.src} onChange={set('src')} long={2400} />{h.style === 'embed' ? <Segment wide label="In its box" value={d.fit || 'cover'} onChange={set('fit')} options={[['cover', 'Fill it'], ['contain', 'Show all of it']]} /> : t('caption', 'Caption')}</>;
     case 'gallery': return <Gallery value={d.images} onChange={set('images')} />;
-    case 'video': return <><Url label="Address" value={d.url} onChange={set('url')} placeholder="https://youtu.be/…" hint="From YouTube or Vimeo, or a link to an MP4 file." />{h.style === 'embed' && /\.(mp4|webm|mov)(\?|$)/i.test(d.url || '') && <Toggle label="Plays silently by itself" on={d.autoplay} onChange={set('autoplay')} />}<Picture label="Picture before it plays" value={d.poster} onChange={set('poster')} long={1600} /></>;
-    case 'audio': return <Url label="Address of the sound file" value={d.url} onChange={set('url')} placeholder="https://…/song.mp3" />;
+    case 'video': return <>{!kept(d.url) && <Url label="Address" value={d.url} onChange={set('url')} placeholder="https://youtu.be/…" hint="From YouTube or Vimeo, or a link to an MP4 file." />}<Media kind="film" label={kept(d.url) ? 'Film' : 'Or your own film'} value={kept(d.url) ? d.url : ''} onChange={set('url')} />{h.style === 'embed' && /\.(mp4|webm|mov)(\?|$)/i.test(d.url || '') && <Toggle label="Plays silently by itself" on={d.autoplay} onChange={set('autoplay')} />}<Picture label="Picture before it plays" value={d.poster} onChange={set('poster')} long={1600} /></>;
+    case 'audio': return <><Media kind="sound" label="Sound" value={kept(d.url) ? d.url : ''} onChange={set('url')} />{!kept(d.url) && <Url label="Or its address on the web" value={d.url} onChange={set('url')} placeholder="https://…/song.mp3" />}</>;
     case 'iframe': return <Url label="Address of the page" value={d.url} onChange={set('url')} hint="Use the embed address from Google Maps, Typeform, Matterport and the like. Some websites refuse to be shown inside others." />;
     default: return <>{t('title', 'Heading')}{t('text', 'Text', { area: 5 })}</>;
   }

@@ -16,7 +16,7 @@ final class Api
         ['GET', 'books/:id', 'book', 'viewer'], ['PATCH', 'books/:id', 'bookUpdate', 'editor'], ['DELETE', 'books/:id', 'bookDelete', 'editor'], ['POST', 'books/:id/duplicate', 'bookCopy', 'editor'],
         ['POST', 'books/:id/pages', 'bookPage', 'editor'], ['POST', 'books/:id/arrange', 'bookArrange', 'editor'], ['POST', 'books/:id/source', 'bookSource', 'editor'], ['GET', 'books/:id/source', 'bookSourceGet', 'editor'],
         ['PUT', 'books/:id/hotspots', 'bookHotspots', 'editor'], ['GET', 'books/:id/stats', 'bookStats', 'viewer'], ['GET', 'books/:id/stats.csv', 'bookStatsCsv', 'viewer'], ['POST', 'books/:id/report', 'bookReport', 'editor'], ['GET', 'books/:id/export', 'bookExport', 'editor'],
-        ['GET', 'books/:id/notes', 'bookNotes', 'viewer'], ['PATCH', 'books/:id/notes/:id', 'noteDone', 'editor'], ['DELETE', 'books/:id/notes/:id', 'noteDrop', 'editor'], ['DELETE', 'books/:id/notes', 'notesClear', 'editor'],
+        ['GET', 'books/:id/notes', 'bookNotes', 'viewer'], ['PATCH', 'books/:id/notes', 'notesDone', 'editor'], ['DELETE', 'books/:id/notes', 'notesDrop', 'editor'],
         ['GET', 'assets', 'assets', 'viewer'], ['POST', 'assets', 'assetAdd', 'editor'], ['POST', 'assets/media', 'assetPart', 'editor'], ['DELETE', 'assets/:id', 'assetDelete', 'editor'],
         ['GET', 'shelves', 'shelves', 'viewer'], ['POST', 'shelves', 'shelfSave', 'editor'], ['POST', 'shelves/order', 'shelfOrder', 'editor'], ['PATCH', 'shelves/:id', 'shelfSave', 'editor'], ['DELETE', 'shelves/:id', 'shelfDelete', 'editor'],
         ['GET', 'leads', 'leads', 'viewer'], ['GET', 'leads.csv', 'leadsCsv', 'viewer'], ['PATCH', 'leads/:id', 'leadUpdate', 'editor'], ['DELETE', 'leads/:id', 'leadDelete', 'editor'],
@@ -141,6 +141,8 @@ final class Api
         $books = array_map(static fn ($b) => Books::card($b, $a), $db->all('SELECT * FROM books WHERE account_id=? ORDER BY updated_at DESC LIMIT 6', [$a['id']]));
         $o = ['stats' => Stats::overall(30, $a['id']), 'books' => $books, 'leads' => Leads::list($a['id'], '', '', null, 5)['items'],
             'start' => ['book' => (bool) $db->val('SELECT 1 FROM books WHERE account_id=? AND sample=0', [$a['id']]), 'live' => (bool) $db->val("SELECT 1 FROM books WHERE account_id=? AND sample=0 AND status='live'", [$a['id']]), 'brand' => $a['brand']['logo'] !== '', 'contact' => $a['brand']['whatsapp'] !== '' || $a['brand']['email'] !== '']];
+        $n = Notes::counts((int) $a['id']);
+        $o['notes'] = $n ? array_map(static fn ($r) => ['uid' => $r['uid'], 'title' => $r['title'], 'notes' => $n[(int) $r['id']] ?? 0, 'at' => (int) $r['latest']], $db->all('SELECT k.id, k.uid, k.title, MAX(n.created_at) AS latest FROM books k JOIN notes n ON n.book_id=k.id AND n.done=0 WHERE k.account_id=? GROUP BY k.id, k.uid, k.title ORDER BY latest DESC LIMIT 5', [$a['id']])) : [];
         if (!(int) Auth::require()['verified'] && !Auth::isStaff() && Mailer::ready()) {
             $o['start']['email'] = false;
         }
@@ -162,7 +164,8 @@ final class Api
     {
         $a = Auth::account();
         $rows = App::db()->all('SELECT * FROM books WHERE account_id=? ORDER BY position, created_at DESC, id DESC', [$a['id']]);
-        return ['books' => array_map(static fn ($b) => Books::card($b, $a), $rows)];
+        $notes = Notes::counts((int) $a['id']);
+        return ['books' => array_map(static fn ($b) => Books::card($b, $a) + ['notes' => $notes[(int) $b['id']] ?? 0], $rows)];
     }
 
     private static function mine(string $uid): array
@@ -191,7 +194,7 @@ final class Api
     private static function bookCreate(): array
     {
         $a = Auth::account();
-        $b = Books::create($a, ['title' => Request::str('title', 200), 'source' => Request::str('source', 200), 'user' => (int) Auth::require()['id']]);
+        $b = Books::create($a, ['title' => Request::str('title', 200), 'source' => Request::str('source', 200), 'key' => Request::str('key', 40), 'user' => (int) Auth::require()['id']]);
         return self::bookOut($b, $a);
     }
 
@@ -246,7 +249,7 @@ final class Api
     private static function bookSource(string $uid): void
     {
         [$b, $a] = self::mine($uid);
-        Books::storeSource($b, $a, (int) ($_GET['i'] ?? -1), (int) ($_GET['of'] ?? 0), Request::raw(16777216), !empty($_GET['done']));
+        Books::storeSource($b, $a, (int) ($_GET['i'] ?? -1), (int) ($_GET['of'] ?? 0), self::place(), Request::raw(16777216), !empty($_GET['done']));
     }
 
     private static function bookSourceGet(string $uid): never
@@ -261,22 +264,19 @@ final class Api
         return ['notes' => Notes::all($b)];
     }
 
-    private static function noteDone(string $uid, string $note): void
+    /** Ticks notes off, or puts them back. */
+    private static function notesDone(string $uid): array
     {
         [$b] = self::mine($uid);
-        Notes::done($b, $note, (bool) Request::input('done', true));
+        Notes::done($b, (array) Request::input('ids', []), (bool) Request::input('done', true));
+        return ['waiting' => Notes::waiting($b)];
     }
 
-    private static function notesClear(string $uid): void
+    private static function notesDrop(string $uid): array
     {
         [$b] = self::mine($uid);
-        Notes::clear($b, ($_GET['only'] ?? '') === 'done');
-    }
-
-    private static function noteDrop(string $uid, string $note): void
-    {
-        [$b] = self::mine($uid);
-        Notes::drop($b, $note);
+        ($_GET['only'] ?? '') === 'done' ? Notes::clear($b) : Notes::drop($b, (array) Request::input('ids', []));
+        return ['waiting' => Notes::waiting($b)];
     }
 
     private static function bookHotspots(string $uid): array
@@ -334,10 +334,12 @@ final class Api
 
     // ---------------------------------------------------------------- pictures, shelves, leads, numbers
 
+    /** Pictures, or with kind=media the sounds and films. */
     private static function assets(): array
     {
         $a = Auth::account();
-        return ['assets' => array_map(static fn ($r) => ['uid' => $r['uid'], 'url' => "/media/a/{$a['uid']}/{$r['file']}", 'name' => $r['name'], 'w' => (int) $r['w'], 'h' => (int) $r['h'], 'bytes' => (int) $r['bytes']], App::db()->all('SELECT * FROM assets WHERE account_id=? ORDER BY id DESC LIMIT 300', [$a['id']]))];
+        $media = "file LIKE '%.mp3' OR file LIKE '%.m4a' OR file LIKE '%.mp4' OR file LIKE '%.webm'";
+        return ['assets' => array_map(static fn ($r) => Media::assetOut($a, $r), App::db()->all('SELECT * FROM assets WHERE account_id=? AND ' . (($_GET['kind'] ?? '') === 'media' ? '(' . $media . ')' : 'NOT (' . $media . ')') . ' ORDER BY id DESC LIMIT 300', [$a['id']]))];
     }
 
     private static function assetAdd(): array
@@ -345,10 +347,16 @@ final class Api
         return Media::storeAsset(Auth::account(), Media::upload('file'), txt($_FILES['file']['name'] ?? 'picture'));
     }
 
+    /** Where in the file a piece belongs. Only the first may leave it out. */
+    private static function place(): int
+    {
+        return isset($_GET['at']) ? (int) $_GET['at'] : ((int) ($_GET['i'] ?? 0) === 0 ? 0 : -1);
+    }
+
     /** One part of a sound or film. The last one answers with the stored file. */
     private static function assetPart(): array
     {
-        return ['file' => Media::storePart(Auth::account(), txt($_GET['id'] ?? ''), (int) ($_GET['i'] ?? -1), (int) ($_GET['of'] ?? 0), Request::raw(16777216), txt($_GET['name'] ?? 'file'))];
+        return ['file' => Media::storePart(Auth::account(), txt($_GET['id'] ?? ''), (int) ($_GET['i'] ?? -1), (int) ($_GET['of'] ?? 0), self::place(), Request::raw(16777216), txt($_GET['name'] ?? 'file'))];
     }
 
     private static function assetDelete(string $uid): void

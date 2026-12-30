@@ -44,7 +44,8 @@ export class Music {
     clearTimeout(this.end);
     if (this.gain) this.app.sound.ready();
     if (!this.audio.paused) return this.fade(+cfg.volume);
-    this.audio.play().then(() => { this.awake = true; this.fade(+cfg.volume); }).catch(() => { /* not allowed yet: the next touch tries again */ });
+    // Loading takes a moment. Whoever switched the sound off meanwhile must not hear it start.
+    this.audio.play().then(() => { this.awake = true; this.update(); }).catch(() => { /* not allowed yet: the next touch tries again */ });
   }
 
   fade(to, then) {

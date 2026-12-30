@@ -20,7 +20,7 @@ export function Cover({ book, size }) {
 
 export const PHASE = { live: ['good', 'Live'], draft: ['none', 'Draft'], scheduled: ['warn', 'Scheduled'], expired: ['bad', 'Ended'] };
 export function BookStatus({ book, views }) {
-  const [k, t] = PHASE[book.status] || PHASE.draft, how = book.status === 'live' ? { unlisted: 'Live, link only', password: 'Live, with password' }[book.visibility] || t : t;
+  const [k, t] = PHASE[book.status] || PHASE.draft, how = book.status === 'live' ? { unlisted: 'Live, link only', password: book.invited ? 'Live, by invitation' : 'Live, with password' }[book.visibility] || t : t;
   return <Status kind={k}>{how}{views && book.status === 'live' && book.views > 0 ? `, ${plural(book.views, 'visit')}` : ''}</Status>;
 }
 

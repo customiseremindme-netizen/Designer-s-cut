@@ -14,7 +14,8 @@ final class Throttle
         $row = $db->one('SELECT hits, resets_at FROM throttle WHERE bucket=?', [$key]);
         if ($row && (int) $row['resets_at'] > $now) {
             if ((int) $row['hits'] >= $max) {
-                header('Retry-After: ' . ((int) $row['resets_at'] - $now));
+                // A limit can also be met by work that goes on after the answer.
+                headers_sent() || header('Retry-After: ' . ((int) $row['resets_at'] - $now));
                 throw new HttpError(429);
             }
             $db->q('UPDATE throttle SET hits=hits+1 WHERE bucket=?', [$key]);

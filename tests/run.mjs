@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { Client, done, is, ok, png, postbox, root, section, server } from './lib.mjs';
+import { Client, done, is, ok, png, postbox, root, section, server, silence } from './lib.mjs';
 
 const mysql = process.env.TEST_MYSQL ? JSON.parse(process.env.TEST_MYSQL) : null;
 const s = await server();
@@ -55,9 +55,11 @@ try {
   r = await owner.api('POST', 'books', { title: 'Spring <Edit> 2027', source: 'spring.pdf' }); is(r.status, 200, 'create'); let b = r.json;
   is([b.slug, b.status, b.pages], ['spring-edit-2027', 'draft', 0], 'a new flipbook is an empty draft');
   is((await owner.api('PATCH', `books/${b.uid}`, { status: 'live' })).status, 422, 'it cannot go live without pages');
+  const key = { title: 'Asked twice', key: 'k'.repeat(16) }, twice = [(await owner.api('POST', 'books', key)).json, (await owner.api('POST', 'books', key)).json]; is([twice[0].uid === twice[1].uid, (await owner.api('GET', 'books')).json.books.length], [true, 2], 'asking twice, after a lost answer, creates it once'); await owner.api('DELETE', `books/${twice[0].uid}`);
   const pdf = Buffer.concat([Buffer.from('%PDF-1.7\n'), crypto.randomBytes(5000)]);
   is((await owner.api('POST', `books/${b.uid}/source?i=0&of=2`, undefined, { body: Buffer.from('MZ not a pdf'), headers: { 'Content-Type': 'application/octet-stream' } })).status, 422, 'only PDFs are kept as the original');
-  for (const [i, c] of [pdf.subarray(0, 3000), pdf.subarray(3000)].entries()) is((await owner.api('POST', `books/${b.uid}/source?i=${i}&of=2`, undefined, { body: c, headers: { 'Content-Type': 'application/octet-stream' } })).status, 200, 'PDF piece ' + (i + 1));
+  const raw = (body) => ({ body, headers: { 'Content-Type': 'application/octet-stream' } }), piece = (who, id, i, at, end, more = '') => who.api('POST', `books/${id}/source?i=${i}&of=2&at=${at}${more}`, undefined, raw(pdf.subarray(at, end)));
+  is([(await piece(owner, b.uid, 0, 0, 3000)).status, (await piece(owner, b.uid, 0, 0, 3000)).status, (await piece(owner, b.uid, 1, 4000)).status, (await owner.api('POST', `books/${b.uid}/source?i=1&of=2`, undefined, raw(pdf.subarray(3000)))).status, (await piece(owner, b.uid, 1, 3000)).status, (await piece(owner, b.uid, 1, 3000)).status], [200, 200, 409, 409, 200, 200], 'the PDF arrives in pieces: one sent twice counts once, one out of place is refused');
   let files; [r, files] = await fill(owner, b.uid, 6, { source: 'spring.pdf', source_ready: true }); b = r.json;
   is([r.status, b.pages, b.trim, b.tint, b.source?.size], [200, 6, [210, 297], '#884422', 5009], 'pages, size, colour and original are stored');
   is(b.hotspots.map((h) => [h.type, h.page, h.data.url || h.data.page]), [['link', 1, 'https://example.com/a'], ['page', 1, 3]], 'links in the PDF become areas');
@@ -75,6 +77,7 @@ try {
   ok(fs.existsSync(media(c.book.pages[0].m)), 'the page image is now a plain file for the web server');
   is((await guest().get(c.text)).json?.[1]?.t?.[0]?.[0], 'Page 2 words', 'search text loads');
   r = await guest().get(c.book.pages[0].m.replace(/[^/]+$/, 'og.jpg')); is([r.status, r.headers['content-type'], r.buf[0]], [200, 'image/jpeg', 0xff], 'a share picture is made');
+  r = await guest().get(`/open/cover/${b.uid}.jpg`); is([r.status, r.headers['content-type'], r.headers['cache-control']], [200, 'image/jpeg', 'public, max-age=3600'], 'and has a lasting address for emails');
   r = await guest().get(c.download); is([r.status, r.buf.length, r.headers['content-disposition']?.includes('spring-edit-2027.pdf')], [200, 5009, true], 'the PDF downloads');
   r = await guest().get(c.download, { headers: { Range: 'bytes=0-7' } }); is([r.status, r.text], [206, '%PDF-1.7'], 'and in ranges');
   is((await guest().get(c.download.replace(/k=.*/, 'k=x.9999999999.y'))).status, 403, 'not without a valid link');
@@ -102,7 +105,7 @@ try {
   r = await owner.api('PATCH', `books/${b.uid}`, { visibility: 'password', password: 'terracotta', hint: 'Ask Asha' }); is([r.json.visibility, r.json.has_password, 'password' in r.json], ['password', true, false], 'protect with a password');
   const reader = guest(); r = await reader.get('/test-studio/summer'); c = flip(r.text);
   is([c.book.pages.length, c.locked.hint, r.text.includes('/media/')], [0, 'Ask Asha', false], 'a locked page gives nothing away');
-  is([(await guest().get(old)).status, fs.existsSync(media(old))], [404, false], 'old picture addresses stop working');
+  is([(await guest().get(old)).status, fs.existsSync(media(old)), (await guest().get(`/open/cover/${b.uid}.jpg`)).status], [404, false, 404], 'old picture addresses stop working, and so does the cover for emails');
   is((await reader.go('POST', '/open/unlock', { json: { book: b.uid, password: 'x' } })).status, 403, 'wrong password');
   r = await reader.go('POST', '/open/unlock', { json: { book: b.uid, password: 'terracotta' } }); is([r.status, r.json.data.book.pages.length], [200, 5], 'right password');
   is(flip((await reader.get('/test-studio/summer')).text).book.pages.length, 5, 'and it is remembered');
@@ -152,7 +155,7 @@ try {
   await kum.api('PATCH', `books/${kb.uid}`, { status: 'live' }); r = await guest().get('/kumaran-silks/kanchipuram'); is([r.status, flip(r.text).credit?.text], [200, 'Made with Test Studio'], 'their catalogue is online with a small credit');
   for (let i = 0; i < 4; i++) await kum.api('POST', 'books', { title: 'More ' + i }); is((await kum.api('POST', 'books', { title: 'One too many' })).status, 402, 'the plan’s limit holds');
   is((await kum.api('PATCH', 'account', { handle: 'login' })).status, 422, 'reserved names are refused'); is((await kum.api('PATCH', 'account', { handle: 'test-studio' })).status, 422, 'taken names are refused');
-  r = await kum.api('PATCH', 'account', { handle: 'kumaran', brand: { accent: '#7a1f3d', whatsapp: '+91 90000 00000', website: 'javascript:x' } }); is([r.json.handle, r.json.brand.accent, r.json.brand.website], ['kumaran', '#7a1f3d', ''], 'they can change their name and colours');
+  r = await kum.api('PATCH', 'account', { handle: 'kumaran', brand: { accent: '#7a1f3d', whatsapp: '+91 90000 00000', website: 'javascript:x' } }); is([r.json.handle, r.json.brand.accent, r.json.brand.website], ['kumaran', '#7a1f3d', ''], 'they can change their name and colours'); is(flip((await guest().get('/kumaran/kanchipuram')).text).settings.accent, '#7a1f3d', 'and flipbooks made before follow the new colour');
   is((await guest().get('/kumaran-silks/kanchipuram?page=2')).headers.location, '/kumaran/kanchipuram?page=2', 'old links still work');
   r = await owner.api('GET', 'books', undefined, { headers: { 'X-Workspace': cust.uid } }); is(r.json.books.length, 5, 'the studio can open a customer’s workspace');
 
@@ -183,6 +186,28 @@ try {
   await pri.api('PATCH', 'me', { email: 'priya.new@example.com', current: 'another pass 1' }); mail = await post.next('priya.new@example.com', /Confirm/); is([(await pri.api('GET', 'boot')).json.user.verified, !!mail.link], [false, true], 'a new address has to be confirmed again');
   await ask({ book: kb.uid, kind: 'enquiry', values: { name: 'Ravi, Sons', email: 'ravi@example.com', message: 'Hello <i>there</i>' }, items: [{ name: 'Saree', code: 'K-7', price: '₹18,000', qty: 3 }] }); mail = await post.next('kumaran@example.com', /Enquiry/); ok(mail.subject === 'Enquiry from Ravi, Sons' && mail.head['reply-to'] === 'ravi@example.com' && mail.text.includes('3 × Saree K-7') && mail.html.includes('&lt;i&gt;there') && !mail.html.includes('<i>there'), 'an enquiry reaches the customer, and a reply reaches the reader', mail.text);
 
+  section('Notes');
+  const mode = async (m) => { const f = (await kum.api('GET', `books/${kb.uid}`)).json; await kum.api('PATCH', `books/${kb.uid}`, { settings: { ...f.settings, notes: { ...f.settings.notes, mode: m } } }); return flip((await guest().get('/kumaran/kanchipuram')).text).api.notes; };
+  const mark = (id, page, kind = 'pen', over = {}) => ({ id, page, kind, color: '#2563c9', pts: [0.1, 0.1, 0.4, 0.3], ...over }), ann = 'annreader000000001', ben = 'benreader000000002', leave = (reader, o = {}) => guest().go('POST', '/open/notes', { json: { book: kb.uid, reader, ...o } }), tell = (x) => x.json.items.map((n) => [n.page, n.kind, n.mine]);
+  is([await mode('private'), (await leave(ann, { add: [mark('notea001', 1)] })).status], [undefined, 404], 'private notes never reach the server'); ok((await mode('studio')).startsWith('/open/notes'), 'the reader learns where to send them');
+  r = await leave(ann, { name: 'Ann <b>', add: [mark('notea001', 1), mark('notea002', 1), mark('notea003', 2, 'text', { pts: [0.5, 0.5], text: 'Wrong price <script>' }), mark('notea004', 9), mark('notea005', 1, 'virus'), mark('x', 1), mark('notea006', 1, 'pen', { pts: ['a'] }), 'no'] });
+  is([r.status, tell(r), r.json.items[2].text], [200, [[1, 'pen', true], [1, 'pen', true], [2, 'text', true]], 'Wrong price <script>'], 'notes arrive, impossible ones are left out');
+  mail = await post.next('kumaran@example.com', /notes/); ok(mail.subject === 'Ann <b> left notes in “Kanchipuram”' && mail.html.includes('Ann &lt;b&gt;') && mail.link?.endsWith(`/admin/books/${kb.uid}#notes`), 'an email tells about them', mail.subject + mail.link);
+  is([tell(await leave(ann, { add: [mark('notea001', 1), mark('notea007', 3)] })).length, tell(await leave(ann, { drop: ['notea007'] })).length, (await leave(ben)).json.items, tell(await leave(ben, { drop: ['notea001'], add: [mark('notea002', 3)] }))], [4, 3, [], []], 'sent twice they count once, and other readers neither see nor change them'); is(post.all.some((m) => m.to === 'kumaran@example.com'), false, 'one email an hour is enough');
+  await mode('shared'); is([tell(await leave(ben)), JSON.stringify((await leave(ben)).json).includes('annreader')], [[[1, 'pen', false], [1, 'pen', false], [2, 'text', false]], false], 'shared notes are for everybody');
+  const waits = async () => [(await kum.api('GET', 'books')).json.books.find((x) => x.uid === kb.uid).notes, (await kum.api('GET', 'home')).json.notes[0]?.notes]; r = (await kum.api('GET', `books/${kb.uid}/notes`)).json; is([r.notes?.length ?? r.items?.length, await waits()], [3, [2, 2]], 'the editor lists them; strokes made in one go count as one');
+  is([(await kum.api('PATCH', `books/${kb.uid}/notes`, { ids: ['notea001', 'notea002'], done: true })).json, (await kum.api('DELETE', `books/${kb.uid}/notes?only=done`)).json, tell(await leave(ann)).length], [{ waiting: 1 }, { waiting: 1 }, 1], 'tick off, and clear what is done');
+  is([(await owner.api('DELETE', `books/${kb.uid}/notes`, { ids: ['notea003'] })).status, (await pri.api('DELETE', `books/${kb.uid}/notes`, { ids: ['notea003'] })).status, tell(await leave(ann)).length], [404, 403, 1], 'strangers and viewers cannot'); is([(await kum.api('DELETE', `books/${kb.uid}/notes`, { ids: ['notea003'] })).json, await waits()], [{ waiting: 0 }, [0, undefined]], 'remove one');
+
+  section('By invitation');
+  r = await kum.api('PATCH', `books/${kb.uid}`, { visibility: 'password', access: { by: 'email', people: ['Meera@Brand.example', '@kolam.example', 'nonsense', '@x'] } }); is([r.status, r.json.access.people, r.json.invited], [200, ['meera@brand.example', '@kolam.example'], true], 'only people on a list');
+  const meera = guest(); c = flip((await meera.get('/kumaran/kanchipuram')).text); is([c.book.pages.length, c.locked.by ?? !!c.locked.code, JSON.stringify(c).includes('meera@')], [0, true, false], 'the page asks for an email address and does not say who is invited');
+  const ring = (email) => guest().go('POST', '/open/code', { json: { book: kb.uid, email } }), enter = (who, email, code) => who.go('POST', '/open/unlock', { json: { book: kb.uid, email, code } });
+  is([(await ring('stranger@example.com')).text, (await ring('meera@brand.example')).text, (await ring('nope')).status], ['{"ok":true}', '{"ok":true}', 422], 'the answer is the same for everybody'); mail = await post.next('meera@brand.example'); const digits = mail.subject.match(/^\d{6}/)?.[0]; ok(digits && mail.text.includes(digits) && mail.head.from.startsWith('"Kumaran Silks"') && mail.html.includes('#7a1f3d') && !mail.html.includes('Test Studio'), 'the code comes by email, in the customer’s name and colour', mail.subject + ' ' + mail.sender);
+  is([(await enter(guest(), 'meera@brand.example', '000000')).status, (await enter(guest(), 'stranger@example.com', digits)).status, (await enter(meera, 'Meera@brand.example', digits)).json?.data?.book.pages.length], [403, 403, 3], 'it opens the catalogue for that address only'); is([flip((await meera.get('/kumaran/kanchipuram')).text).book.pages.length, post.all.some((m) => m.to === 'stranger@example.com')], [3, false], 'and is remembered');
+  await ring('anyone@kolam.example'); ok(/^\d{6}/.test((await post.next('anyone@kolam.example')).subject), 'a whole company can be invited'); const tries = []; for (let i = 0; i < 10; i++) tries.push((await enter(guest(), 'anyone@kolam.example', '00000' + i)).status); is([tries[0], tries.at(-1)], [403, 429], 'guessing ends quickly');
+  await kum.api('PATCH', `books/${kb.uid}`, { access: { by: 'email', people: ['@kolam.example'] } }); is(flip((await meera.get('/kumaran/kanchipuram')).text).book.pages.length, 0, 'off the list, the door closes again'); await kum.api('PATCH', `books/${kb.uid}`, { visibility: 'public', access: { by: 'password', people: [] } }); await mode('off');
+
   section('Own domain');
   r = await kum.api('PATCH', 'account', { domain: 'https://www.catalogue.kumaran.example/' }); is(r.json.domain, 'catalogue.kumaran.example', 'save a domain');
   r = await guest().get('/kanchipuram', { host: 'catalogue.kumaran.example', headers: { 'X-Forwarded-Proto': 'https' } }); c = flip(r.text); is([r.status, c?.links.share, c?.credit], [200, 'https://catalogue.kumaran.example/kanchipuram', undefined], 'catalogues answer on it, without our name');
@@ -199,7 +224,7 @@ try {
   r = await kum.api('POST', 'shelves', { title: 'Trade only', visible: false, books: [kb.uid] }); const quietShelf = r.json; r = await guest().get('/kumaran/shelf/trade-only'); is([r.status, r.text.includes('Kanchipuram'), r.headers['x-robots-tag']], [200, true, 'noindex'], 'a hidden shelf opens for people with its link'); ok(!(await guest().get('/kumaran')).text.includes('Trade only'), 'and is not shown on the bookshelf'); await kum.api('DELETE', `shelves/${quietShelf.uid}`);
   for (const u of ['/kumaran/not-here', '/kumaran/shelf/not-here', '/kumaran/kanchipuram/more']) { r = await guest().get(u); ok(r.status === 404 && r.text.includes('href="' + s.base + '/kumaran"'), 'a wrong address leads back to the customer: ' + u, r.text.match(/<a [^>]*>/)?.[0]); }
   r = await owner.api('GET', `books/${kb.uid}`, undefined, { headers: { 'X-Workspace': boot.account.uid } }); is([r.status, r.json.workspace], [404, cust.uid], 'the owner is told which workspace a flipbook belongs to'); is((await kum.api('GET', `books/${b.uid}`)).json.workspace, undefined, 'a customer is not');
-  for (const [i, c] of [pdf.subarray(0, 3000), pdf.subarray(3000)].entries()) await kum.api('POST', `books/${kb.uid}/source?i=${i}&of=2&done=1`, undefined, { body: c, headers: { 'Content-Type': 'application/octet-stream' } });
+  is([(await piece(kum, kb.uid, 0, 0, 3000, '&done=1')).status, (await piece(kum, kb.uid, 1, 3000, 5009, '&done=1')).status, (await piece(kum, kb.uid, 1, 3000, 5009, '&done=1')).status], [200, 200, 200], 'its last piece may come twice as well');
   r = await kum.api('GET', `books/${kb.uid}`); is([r.json.source?.size, r.json.pages], [5009, 3], 'the original can follow after the pages'); r = await kum.api('GET', `books/${kb.uid}/source`); ok(r.status === 200 && r.buf.equals(pdf), 'and comes back unchanged');
 
   section('Billing');
@@ -249,6 +274,14 @@ try {
   section('Files');
   r = await owner.api('POST', 'assets', undefined, { files: { file: png(60, 40) } }); is([r.status, (await guest().get(r.json.url)).status], [200, 200], 'upload a picture');
   is((await owner.api('POST', 'assets', undefined, { files: { file: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>') } })).status, 422, 'SVG and scripts are refused'); is((await owner.api('DELETE', `assets/${r.json.uid}`)).status, 200, 'delete it'); is((await guest().get(r.json.url)).status, 404, 'and it is gone');
+
+  const tune = silence(12), send = (i, of, at, body, id = 'uploadtune01', name = 'Evening raga.mp3') => owner.api('POST', `assets/media?id=${id}&i=${i}&of=${of}&at=${at}&name=${encodeURIComponent(name)}`, undefined, raw(body)), cut = 20000;
+  is([(await send(0, 2, 0, tune.subarray(0, cut))).json, (await send(0, 2, 0, tune.subarray(0, cut))).json, (await send(1, 2, cut + 9, tune.subarray(cut))).status], [{ file: null }, { file: null }, 409], 'a sound arrives in pieces'); r = await send(1, 2, cut, tune.subarray(cut)); const song = r.json.file; is([song?.name, song?.bytes, (await send(1, 2, cut, tune.subarray(cut))).json.file?.url === song?.url], ['Evening raga.mp3', tune.length, true], 'a last piece sent twice gives the same file');
+  r = await guest().get(song.url); is([r.status, r.headers['content-type'], r.buf.equals(tune)], [200, 'audio/mpeg', true], 'it plays unchanged'); is([(await owner.api('GET', 'assets')).json.assets.length, (await owner.api('GET', 'assets?kind=media')).json.assets.map((x) => x.uid)], [0, [song.uid]], 'and is kept apart from the pictures');
+  is([(await send(0, 1, 0, Buffer.from('<html><script>alert(1)</script></html>'), 'uploadevil01', 'song.mp3')).status, (await send(0, 1, 0, Buffer.concat([Buffer.from([0, 0, 0, 20]), Buffer.from('ftypqt  '), Buffer.alloc(40)]), 'uploadevil02', 'film.mov')).status, (await send(0, 1, 0, tune, '../../up')).status, (await kum.api('DELETE', `assets/${song.uid}`)).status], [422, 422, 400, 404], 'other files, odd names and other customers are refused');
+  const with_ = async (src) => { const f = (await owner.api('GET', `books/${b.uid}`)).json; return (await owner.api('PATCH', `books/${b.uid}`, { settings: { ...f.settings, music: { src, volume: 9, loop: true, from: 2, to: 3 } } })).json.settings.music; };
+  is([(await with_('https://evil.example/x.mp3')).src, (await with_('/media/../config.php')).src, await with_(song.url)], ['', '', { src: song.url, volume: 1, loop: true, from: 2, to: 3 }], 'music comes from your own uploads'); r = await owner.api('GET', `books/${b.uid}/export`); ok(r.text.includes('data:audio/mpeg;base64,') && !r.text.includes(song.url), 'the offline copy takes it along');
+  await owner.api('DELETE', `assets/${song.uid}`); is((await guest().get(song.url)).status, 404, 'delete it'); await with_('');
 
   section('Website');
   for (const p of ['/', '/library', '/pricing', '/login', '/signup', '/forgot', '/test-studio', '/favicon.svg', '/manifest.webmanifest', '/robots.txt', '/sitemap.xml', '/embed.js']) { r = await guest().get(p); is(r.status, 200, p); }

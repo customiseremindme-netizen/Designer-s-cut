@@ -17,6 +17,17 @@ final class Crypto
         return $s;
     }
 
+    /** The same short name for the same words, so a request that arrives twice makes one thing. */
+    public static function idFor(string $s, int $len = 10): string
+    {
+        $raw = hash_hmac('sha256', $s, self::sub('id'), true);
+        $o = '';
+        for ($i = 0; $i < min($len, 32); $i++) {
+            $o .= self::ALPHABET[ord($raw[$i]) % strlen(self::ALPHABET)];
+        }
+        return $o;
+    }
+
     public static function token(int $bytes = 24): string
     {
         return rtrim(strtr(base64_encode(random_bytes($bytes)), '+/', '-_'), '=');

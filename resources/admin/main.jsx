@@ -88,7 +88,7 @@ function Shell() {
   useEffect(() => setOpen(false), [here]);
   // The studio's own pages, reached from an email while a customer's workspace is open: step back to the studio first.
   const away = ok && ['staff', 'owner'].includes(r.need) && !atHome.value, home = away && boot.value.workspaces.find((w) => w.kind === 'owner');
-  useEffect(() => { if (home) openWorkspace(home.uid, here + location.search); }, [home?.uid, here]);
+  useEffect(() => { if (home) openWorkspace(home.uid, here + location.search + location.hash); }, [home?.uid, here]);
   const body = ok ? <Page key={ws + (m[1] || '')} id={m[1]} /> : <NotHere />;
   const tray = <><Tray /><Password /><Notes /><Asker /><DropAnywhere /></>;
   if (ok && r.need === 'full') return <>{body}{tray}</>;

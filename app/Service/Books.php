@@ -197,17 +197,19 @@ final class Books
 
     public static function create(array $a, array $d): array
     {
+        // With a key the same request twice, after a lost connection, makes one flipbook.
+        $key = txt($d['key'] ?? '');
+        $uid = preg_match('/^[a-z0-9]{12,40}$/', $key) ? Crypto::idFor("book:{$a['uid']}:$key") : Crypto::id(10);
+        if ($key !== '' && App::db()->val('SELECT 1 FROM books WHERE uid=? AND account_id=?', [$uid, $a['id']])) {
+            return self::byUid($uid);
+        }
         Accounts::room($a, 'books');
         $title = Text::clean(txt($d['title'] ?? ''), 200) ?: 'Untitled catalogue';
         $set = self::viewer(array_replace_recursive((array) App::setting('viewer', []), (array) ($d['settings'] ?? [])));
-        if ($set['accent'] === '') {
-            $set['accent'] = $a['brand']['accent'];
-        }
         if (empty($d['settings']['background']) && !App::setting('viewer')) {
             $set['background']['color'] = $a['brand']['tint'];
         }
         $now = time();
-        $uid = Crypto::id(10);
         App::db()->insert('books', ['uid' => $uid, 'account_id' => $a['id'], 'slug' => ($d['slug'] ?? '') !== '' ? self::cleanSlug(txt($d['slug']), $a['id']) : self::freeSlug($title, $a['id']), 'title' => $title, 'intro' => '', 'status' => 'draft', 'settings' => jenc(self::diff($set, Defaults::VIEWER)), 'gate' => '{}', 'outline' => '[]', 'seo' => '{}', 'access' => '{}', 'token' => Crypto::id(22), 'source_name' => Text::clean(txt($d['source'] ?? ''), 200), 'sample' => (int) ($d['sample'] ?? 0), 'created_by' => $d['user'] ?? null, 'created_at' => $now, 'updated_at' => $now]);
         return self::byUid($uid);
     }
@@ -259,7 +261,7 @@ final class Books
             $by = ($in['access']['by'] ?? $b['access']['by']) === 'email' ? 'email' : 'password';
             $set['access'] = jenc(['domains' => $d, 'note' => Text::clean(txt($in['access']['note'] ?? ''), 200), 'by' => $by, 'people' => $people]);
             if ($b['visibility'] === 'password') {
-                if ($by === 'password' && $b['password'] === '' && ($in['password'] ?? '') === '') {
+                if ($by === 'password' && $b['password'] === '' && ($in['password'] ?? '') === '' && ($in['visibility'] ?? 'password') === 'password') {
                     throw new HttpError(422, 'Choose a password for readers', ['field' => 'password']);
                 }
                 // Whoever is no longer invited also loses the page images.
@@ -554,33 +556,34 @@ final class Books
     }
 
     /** The original PDF arrives in pieces, so size limits on shared hosting do not matter. */
-    public static function storeSource(array $b, array $a, int $index, int $total, string $chunk, bool $done = false): void
+    public static function storeSource(array $b, array $a, int $index, int $total, int $at, string $chunk, bool $done = false): void
     {
         if ($index < 0 || $total < 1 || $total > 400 || $index >= $total) {
             throw new HttpError(400);
         }
-        $f = App::dataDir('flipbooks/' . $b['uid']) . '/source.pdf.new';
-        if ($index === 0) {
-            if (!str_starts_with(ltrim(substr($chunk, 0, 1024)), '%PDF') && !str_contains(substr($chunk, 0, 1024), '%PDF-')) {
-                throw new HttpError(422, 'That file is not a PDF');
-            }
-            @unlink($f);
-        } elseif (!is_file($f)) {
-            throw new HttpError(409, 'The upload was interrupted. Start it again');
+        $pdf = App::dataDir('flipbooks/' . $b['uid']) . '/source.pdf';
+        $f = $pdf . '.new';
+        $last = $index === $total - 1;
+        if ($index === 0 && !str_contains(substr($chunk, 0, 1024), '%PDF-')) {
+            throw new HttpError(422, 'That file is not a PDF');
         }
-        if (($index === 0 ? 0 : filesize($f)) + strlen($chunk) > 1048576 * (int) App::setting('max_upload_mb')) {
-            @unlink($f);
-            throw new HttpError(413, 'That PDF is larger than ' . App::setting('max_upload_mb') . ' MB');
+        // The last piece once more, because the answer to it got lost: the file is already in its place.
+        if ($last && $done && $index && !is_file($f) && is_file($pdf) && filesize($pdf) === $at + strlen($chunk) && filemtime($pdf) > time() - 900) {
+            return;
         }
-        file_put_contents($f, $chunk, FILE_APPEND | LOCK_EX);
-        if ($index === $total - 1) {
-            clearstatcache(true, $f);
-            $size = (int) filesize($f);
+        $size = Media::piece($f, $at, $chunk, $last, 'That PDF');
+        if (!$last) {
+            return;
+        }
+        try {
             Accounts::room($a, 'storage', (int) ceil(($size - $b['source_size']) / 1048576));
-            if ($done) {
-                rename($f, substr($f, 0, -4));
-                App::db()->update('books', ['source_size' => $size, 'bytes' => max(0, $b['bytes'] - $b['source_size']) + $size], 'id=?', [$b['id']]);
-            }
+        } catch (HttpError $e) {
+            @unlink($f);
+            throw $e;
+        }
+        if ($done) {
+            rename($f, $pdf);
+            App::db()->update('books', ['source_size' => $size, 'bytes' => max(0, $b['bytes'] - $b['source_size']) + $size], 'id=?', [$b['id']]);
         }
     }
 
@@ -696,7 +699,7 @@ final class Books
     /** What a locked catalogue may show before the password. */
     public static function lockedConfig(array $b, array $a, array $o = []): array
     {
-        return ['book' => ['id' => $b['uid'], 'title' => $b['title'], 'pages' => [], 'ratio' => $b['ratio']], 'brand' => self::brand($a, $b), 'settings' => $b['settings'], 'lang' => $b['lang'], 'strings' => self::strings($b['lang']), 'embedded' => !empty($o['embedded']), 'locked' => ['url' => '/open/unlock' . (!empty($o['embedded']) ? '?embed=1' : ''), 'hint' => $b['hint']] + ($b['access']['by'] === 'email' ? ['code' => '/open/code'] : [])];
+        return ['book' => ['id' => $b['uid'], 'title' => $b['title'], 'pages' => [], 'ratio' => $b['ratio']], 'brand' => self::brand($a, $b), 'settings' => ['accent' => $b['settings']['accent'] ?: $a['brand']['accent']] + $b['settings'], 'lang' => $b['lang'], 'strings' => self::strings($b['lang']), 'embedded' => !empty($o['embedded']), 'locked' => ['url' => '/open/unlock' . (!empty($o['embedded']) ? '?embed=1' : ''), 'hint' => $b['hint']] + ($b['access']['by'] === 'email' ? ['code' => '/open/code'] : [])];
     }
 
     public static function trackKey(string $uid): string
@@ -707,7 +710,7 @@ final class Books
     /** Short form for lists in the admin panel and on public shelves. */
     public static function card(array $b, array $a): array
     {
-        return ['uid' => $b['uid'], 'slug' => $b['slug'], 'title' => $b['title'], 'status' => self::phase($b), 'visibility' => $b['visibility'], 'pages' => (int) $b['page_count'], 'ratio' => (float) $b['ratio'], 'trim' => $b['trim_w'] ? [(float) $b['trim_w'], (float) $b['trim_h']] : null, 'thumb' => self::thumb($b), 'cover' => self::thumb($b, 'm'), 'tint' => $b['tint'], 'views' => (int) $b['views'], 'listed' => (bool) (int) $b['listed'], 'sample' => (bool) (int) $b['sample'], 'pdf' => (int) $b['source_size'] > 0, 'url' => self::url($b, $a), 'created_at' => (int) $b['created_at'], 'updated_at' => (int) $b['updated_at']];
+        return ['uid' => $b['uid'], 'slug' => $b['slug'], 'title' => $b['title'], 'status' => self::phase($b), 'visibility' => $b['visibility'], 'pages' => (int) $b['page_count'], 'ratio' => (float) $b['ratio'], 'trim' => $b['trim_w'] ? [(float) $b['trim_w'], (float) $b['trim_h']] : null, 'thumb' => self::thumb($b), 'cover' => self::thumb($b, 'm'), 'tint' => $b['tint'], 'views' => (int) $b['views'], 'listed' => (bool) (int) $b['listed'], 'sample' => (bool) (int) $b['sample'], 'pdf' => (int) $b['source_size'] > 0, 'invited' => $b['visibility'] === 'password' && ((is_array($b['access']) ? $b['access'] : jdec((string) $b['access']))['by'] ?? '') === 'email', 'url' => self::url($b, $a), 'created_at' => (int) $b['created_at'], 'updated_at' => (int) $b['updated_at']];
     }
 
     /** Listed, live catalogues of one customer. */

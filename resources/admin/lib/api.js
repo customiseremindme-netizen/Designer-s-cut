@@ -31,7 +31,7 @@ export async function request(method, path, { body, form, raw, query, signal: ab
   const json = await res.json().catch(() => null);
   if (res.ok && json) return json;
   if (res.status === 419 && again) { await freshToken(); return request(method, path, { body, form, raw, query, signal: abort, ws }, false); }
-  if (res.status === 401) { location.href = '/login?next=' + encodeURIComponent(location.pathname); return new Promise(() => {}); }
+  if (res.status === 401) { location.href = '/login?next=' + encodeURIComponent(location.pathname + location.hash); return new Promise(() => {}); }
   throw new ApiError(res.status, json || {});
 }
 

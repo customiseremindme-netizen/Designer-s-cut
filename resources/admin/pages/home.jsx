@@ -62,6 +62,7 @@ export function Home() {
           <section class="block"><header><h2>Enquiries</h2>{x.leads.length > 0 && <a class="link" href="/admin/leads">See all</a>}</header>
             {x.leads.length ? <ul class="feed">{x.leads.map((l) => <li><a href="/admin/leads"><b style={{ fontWeight: l.status === 'new' ? 640 : 440 }}>{l.name || l.email || l.phone || 'A reader'}</b><br /><span class="soft">{l.items.length ? `asked about ${l.items.length === 1 ? l.items[0].name : plural(l.items.length, 'product')}` : `opened ${l.book || 'a flipbook'}`}</span></a><small>{ago(l.created_at)}</small></li>)}</ul> : <p class="soft">When readers ask about a product or fill in your form, they appear here and by email.</p>}
           </section>
+          {x.notes?.length > 0 && can('editor') && <section class="block"><header><h2>Notes on your pages</h2></header><ul class="feed">{x.notes.map((n) => <li><a href={`/admin/books/${n.uid}#notes`}><b>{n.title}</b><br /><span class="soft">{plural(n.notes, 'note')} to look at</span></a><small>{ago(n.at)}</small></li>)}</ul></section>}
           {account.kind !== 'owner' && can('admin') && <section class="block"><header><h2>Your plan</h2><a class="link" href="/admin/billing">Details</a></header><p>{planLine(account.billing)}</p></section>}
           {x.platform && <Activity list={x.platform.activity} />}
         </div>

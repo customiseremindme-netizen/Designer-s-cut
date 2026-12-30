@@ -7,7 +7,7 @@ import { Button, Copy, CopyField, Icon, Segment, Text, Toggle, cx } from '../ui/
 import { Locked } from '../ui/bits.jsx';
 import { Group } from './design.jsx';
 import { qrSvg, saveQr, saveQrSvg } from '../../shared/qr.js';
-import { iArrowSquareOut, iDownloadSimple, iWhatsappLogo, iEnvelopeSimple, iCheckCircle, iInfo } from '../../shared/icons.js';
+import { iArrowSquareOut, iDownloadSimple, iWhatsappLogo, iEnvelopeSimple, iCheck, iCheckCircle, iCopy, iInfo } from '../../shared/icons.js';
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 /** The code for a website, in the four ways it can appear there. */
@@ -20,6 +20,26 @@ export function embedCode(b, way, o = {}) {
 }
 const WAYS = [['page', 'In the page'], ['cover', 'Cover'], ['button', 'Button'], ['frame', 'Frame']];
 const ABOUT = { page: 'The flipbook itself, sized to fit your page on every screen.', cover: 'Shows the cover. A click opens the flipbook over your page.', button: 'Any link or button on your page opens the flipbook over it.', frame: 'For website builders that do not allow scripts. Set the height yourself.' };
+
+/** The cover as a picture that opens the flipbook. Its address stays the same, so emails that were sent keep showing it. */
+function Mail({ b }) {
+  const [done, setDone] = useState(false), pic = `${new URL(b.url).origin}/open/cover/${b.uid}.jpg`, t = esc(b.title), at = esc(b.url);
+  const html = `<a href="${at}"><img src="${pic}" alt="${t}" width="600" style="display:block;width:100%;max-width:600px;height:auto;border:0"></a>\n<p><a href="${at}">${t}</a></p>`;
+  const copy = async () => {
+    try { await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([`${b.title}\n${b.url}`], { type: 'text/plain' }) })]); } catch {
+      // Browsers without that clipboard copy what is selected on the page.
+      const x = document.createElement('div'); x.innerHTML = html; x.style.cssText = 'position:fixed;left:-9999px;user-select:text'; document.body.append(x);
+      const r = document.createRange(), s = getSelection(); r.selectNodeContents(x); s.removeAllRanges(); s.addRange(r); document.execCommand('copy'); s.removeAllRanges(); x.remove();
+    }
+    setDone(true); setTimeout(() => setDone(false), 1800);
+  };
+  return <>
+    <img class="mail-pic" src={`/open/cover/${b.uid}.jpg?${b.updated_at || ''}`} alt="" width="1200" height="630" />
+    <div class="acts"><Button kind="main" icon={done ? iCheck : iCopy} onClick={copy}>{done ? 'Copied' : 'Copy for an email'}</Button></div>
+    <p class="soft small">Paste it into a message in Gmail, Outlook or Apple Mail. A click on the picture opens the flipbook.</p>
+    <CopyField label="Code for a newsletter" area={4} text={html} hint="For Mailchimp, Brevo and other tools with an HTML block." />
+  </>;
+}
 
 export function Share({ bk, b, fresh, publish }) {
   const [slug, setSlug] = useState(null), [way, setWay] = useState('page'), [height, setHeight] = useState(''), [busy, run] = useBusy(), { account } = boot.value, base = b.url.slice(0, b.url.lastIndexOf('/') + 1), hello = encodeURIComponent(`${b.title}\n${b.url}`);
@@ -38,11 +58,14 @@ export function Share({ bk, b, fresh, publish }) {
     </Group>
     <Group title="On a website">
       <Locked feature="embed">Placing flipbooks on other websites is part of a larger plan.</Locked>
-      {has('embed') && (b.visibility === 'password' ? <p class="soft">Password-protected flipbooks are not shown on other websites.</p> : <>
+      {has('embed') && (b.visibility === 'password' ? <p class="soft">Protected flipbooks are not shown on other websites.</p> : <>
         <Segment wide small value={way} onChange={setWay} options={WAYS} /><p class="soft small">{ABOUT[way]}</p>
         {(way === 'page' || way === 'frame') && <Text side label="Height in pixels" type="number" min="200" value={height} onInput={setHeight} placeholder={way === 'frame' ? '640' : 'Fits itself'} />}
         <CopyField label="Code to paste into your website" area={5} text={code} hint={way === 'frame' ? null : 'Paste it into an HTML or custom code block, where the flipbook should appear.'} />
       </>)}
+    </Group>
+    <Group title="In an email" open={false}>
+      {b.visibility === 'password' ? <p class="soft">The cover of a protected flipbook is not shown outside it. Send the link instead.</p> : b.status !== 'live' ? <p class="soft">Publish the flipbook first. Emails load its cover from there.</p> : <Mail b={b} />}
     </Group>
     <Group title="Offline copy" open={false}>
       <Locked feature="export">A copy that opens without internet is part of a larger plan.</Locked>

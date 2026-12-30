@@ -1,26 +1,55 @@
 /** Who may read, when, and what is asked of them. */
-import { useState } from 'preact/hooks';
+import { useState, useEffect, useRef } from 'preact/hooks';
 import { boot, has, say, useBusy, go } from '../lib/store.js';
-import { bare, fromField, toField, dayTime } from '../lib/format.js';
+import { bare, fromField, plural, toField, dayTime } from '../lib/format.js';
 import { Button, Field, Icon, Menu, Segment, Text, Toggle, cx } from '../ui/kit.jsx';
 import { Locked, Words } from '../ui/bits.jsx';
 import { Sortable } from '../ui/sortable.jsx';
 import { Group } from './design.jsx';
-import { iGlobeHemisphereWest, iLinkSimple, iLockSimple, iPlus, iX, iDotsSixVertical } from '../../shared/icons.js';
+import { iEnvelopeSimple, iGlobeHemisphereWest, iLinkSimple, iLockSimple, iPlus, iX, iDotsSixVertical } from '../../shared/icons.js';
 
-const SEE = [['public', iGlobeHemisphereWest, 'Everyone', 'On your bookshelf, and open to search engines.'], ['unlisted', iLinkSimple, 'Anyone with the link', 'Not on your bookshelf and not in search engines.'], ['password', iLockSimple, 'People with the password', 'Trade prices, drafts for approval, private collections.']];
+const SEE = [['public', iGlobeHemisphereWest, 'Everyone', 'On your bookshelf, and open to search engines.'], ['unlisted', iLinkSimple, 'Anyone with the link', 'Not on your bookshelf and not in search engines.'], ['password', iLockSimple, 'People with the password', 'One password for everybody you give it to.'], ['invited', iEnvelopeSimple, 'People you choose', 'They open it with a code sent to their email.']];
 const KNOWN = { name: ['Name', 'text'], email: ['Email', 'email'], phone: ['Phone', 'tel'], company: ['Company', 'text'], city: ['City', 'text'], message: ['Message', 'textarea'] };
 const TYPES = [['text', 'Short answer'], ['textarea', 'Long answer'], ['select', 'Choice'], ['number', 'Number'], ['email', 'Email'], ['tel', 'Phone']];
 
+/** Addresses out of whatever was pasted: a column from a sheet, or names with addresses from an email. */
+export function addresses(text) {
+  const good = [...new Set((text.match(/[^\s,;<>"'()]*@[^\s,;<>"'()]+/g) || []).map((x) => x.replace(/^mailto:/i, '').replace(/\.+$/, '').toLowerCase()))], fine = (x) => /^([^@\s]+)?@([a-z0-9-]+\.)+[a-z]{2,24}$/.test(x);
+  return { people: good.filter(fine), odd: good.filter((x) => !fine(x)) };
+}
+function People({ b, first, busy, save, cancel }) {
+  const was = b.access.people.join('\n'), [text, set] = useState(was), { people, odd } = addresses(text), all = people.filter((x) => x[0] === '@').length, one = people.length - all;
+  const box = useRef();
+  // The answer to a save tidies the list, but never while somebody is typing in it.
+  useEffect(() => { if (document.activeElement?.tagName !== 'TEXTAREA' || !box.current?.contains(document.activeElement)) set(was); }, [was]);
+  const count = [one && plural(one, 'person', 'people'), all && `everybody at ${all === 1 ? people.find((x) => x[0] === '@').slice(1) : plural(all, 'company', 'companies')}`].filter(Boolean).join(' and ');
+  const done = () => { if (people.length && people.join('\n') !== was) save(people); else if (!odd.length) set(was); };
+  return <form class="stack is-tight" ref={box} onSubmit={(e) => { e.preventDefault(); if (people.length) save(people); }}>
+    <Text label="Email addresses" area={Math.min(12, Math.max(4, text.split('\n').length + 1))} value={text} onInput={set} onDone={first ? null : done} placeholder={'meera@brand.com\n@brand.com'} spellcheck={false} autocapitalize="off" autocomplete="off" readOnly={busy}
+      error={odd.length ? `Not an email address: ${odd.slice(0, 3).join(', ')}` : null} hint={count ? `${count[0].toUpperCase() + count.slice(1)} can open it.` : 'One on each line, or paste a list. @brand.com lets in everybody with an address there.'} />
+    {first && <div class="row"><Button small kind="main" type="submit" disabled={!people.length} busy={busy}>Let only them in</Button><Button small kind="plain" onClick={cancel}>Cancel</Button></div>}
+  </form>;
+}
+
 function See({ bk, b }) {
-  const [want, setWant] = useState(null), [pass, setPass] = useState(''), [busy, run] = useBusy(), [bad, setBad] = useState(null), now = want || b.visibility, open = now === 'password' && (!b.has_password || want === 'change');
-  const pick = (v) => { if (v === 'password') { if (!has('password')) return say('Password protection is part of a larger plan.', { action: { text: 'See plans', run: () => go('/admin/billing') } }); if (!b.has_password) return setWant('password'); } setWant(null); return run('see', () => bk.now({ visibility: v })); };
-  const store = () => run('pass', async () => { try { await bk.now({ visibility: 'password', password: pass }); setWant(null); setPass(''); say('Password set. Links to page images from before no longer work.'); } catch (e) { if (e.field === 'password') setBad(e.message); else throw e; } });
-  const shut = want === 'change' ? 'password' : now;
+  const [want, setWant] = useState(null), [pass, setPass] = useState(''), [busy, run] = useBusy(), [bad, setBad] = useState(null), is = b.visibility === 'password' && b.access.by === 'email' ? 'invited' : b.visibility, now = want === 'change' ? 'password' : want || is, open = now === 'password' && (!b.has_password || want);
+  const lock = (by, more) => ({ visibility: 'password', access: { ...b.access, by }, ...more });
+  const pick = (v) => {
+    if (v === is && !want) return undefined;
+    if (['password', 'invited'].includes(v)) {
+      if (!has('password')) return say('Protected flipbooks are part of a larger plan.', { action: { text: 'See plans', run: () => go('/admin/billing') } });
+      if (v === 'password' ? !b.has_password : !b.access.people.length) return setWant(v);
+    }
+    setWant(null); return run('see', () => bk.now(v === 'invited' ? lock('email') : v === 'password' ? lock('password') : { visibility: v }));
+  };
+  const store = () => run('pass', async () => { try { await bk.now(lock('password', { password: pass })); setWant(null); setPass(''); say('Password set. Links to page images from before no longer work.'); } catch (e) { if (e.field === 'password') setBad(e.message); else throw e; } });
+  const invite = (people) => run('people', async () => { await bk.now({ visibility: 'password', access: { ...b.access, by: 'email', people } }); setWant(null); say(is === 'invited' ? 'List saved' : 'Only the people on your list can open it now.'); });
   return <>
-    <fieldset class="cards" aria-label="Who can read it">{SEE.map(([v, i, t, s]) => <label><input type="radio" name="see" checked={shut === v} onChange={() => pick(v)} disabled={!!busy} /><span><Icon i={i} /><span><b>{t}{v === 'password' && !has('password') && <Icon i={iLockSimple} />}</b><small>{s}</small></span></span></label>)}</fieldset>
-    {shut === 'password' && <div class="stack is-tight">{open || want ? <form class="stack is-tight" onSubmit={(e) => { e.preventDefault(); if (pass) store(); }}><Text label={b.has_password ? 'New password' : 'Password for readers'} value={pass} onInput={(v) => { setPass(v); setBad(null); }} error={bad} autocomplete="off" spellcheck={false} hint="Shown here only while you type it, so note it down." /><div class="row"><Button small kind="main" type="submit" disabled={!pass} busy={busy === 'pass'}>Set password</Button><Button small kind="plain" onClick={() => { setWant(null); setPass(''); }}>Cancel</Button></div></form> : <div class="row"><span>A password is set.</span><Button small onClick={() => setWant('change')}>Change it</Button></div>}<Text label="Hint for readers" value={b.hint} onInput={(v) => bk.set({ hint: v })} placeholder="Ask your sales contact for the password" /></div>}
-    {b.visibility === 'public' && <Toggle label="Show on your bookshelf" hint={`At ${bare(boot.value.account.url)}`} on={b.listed} onChange={(v) => bk.set({ listed: v })} />}
+    <fieldset class="cards" aria-label="Who can read it">{SEE.map(([v, i, t, s]) => <label><input type="radio" name="see" checked={now === v} onChange={() => pick(v)} disabled={!!busy} /><span><Icon i={i} /><span><b>{t}{['password', 'invited'].includes(v) && !has('password') && <Icon i={iLockSimple} />}</b><small>{s}</small></span></span></label>)}</fieldset>
+    {now === 'password' && (open ? <form class="stack is-tight" onSubmit={(e) => { e.preventDefault(); if (pass) store(); }}><Text label={b.has_password ? 'New password' : 'Password for readers'} value={pass} onInput={(v) => { setPass(v); setBad(null); }} error={bad} autocomplete="off" spellcheck={false} hint="Shown here only while you type it, so note it down." /><div class="row"><Button small kind="main" type="submit" disabled={!pass} busy={busy === 'pass'}>Set password</Button><Button small kind="plain" onClick={() => { setWant(null); setPass(''); }}>Cancel</Button></div></form> : <div class="row"><span>A password is set.</span><Button small onClick={() => setWant('change')}>Change it</Button></div>)}
+    {now === 'invited' && <People b={b} first={is !== 'invited'} busy={busy === 'people'} save={invite} cancel={() => setWant(null)} />}
+    {['password', 'invited'].includes(now) && now === is && <Text label="Hint for readers" value={b.hint} onInput={(v) => bk.set({ hint: v })} placeholder={now === 'invited' ? 'Not on the list? Write to your sales contact' : 'Ask your sales contact for the password'} />}
+    {now === 'public' && <Toggle label="Show on your bookshelf" hint={`At ${bare(boot.value.account.url)}`} on={b.listed} onChange={(v) => bk.set({ listed: v })} />}
   </>;
 }
 

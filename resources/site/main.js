@@ -12,6 +12,10 @@ if (hero?.dataset.engine) {
   if (document.readyState === 'complete') later(); else addEventListener('load', later);
 }
 
+// A link from an email to one part of a page, such as the notes of a flipbook, keeps its end while signing in.
+const next = $('form [name=next]');
+if (next && /^#[a-z]{1,20}$/.test(location.hash)) next.value = next.value.split('#')[0] + location.hash;
+
 /** A magnifier that shows the print-size image under the pointer. */
 for (const box of $$('.loupe')) {
   const glass = $('.loupe-glass', box), img = $('img', box); let x = 0.62, y = 0.46, big = false;

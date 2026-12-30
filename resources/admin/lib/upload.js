@@ -8,21 +8,20 @@ import { signal } from '@preact/signals';
 import { Converter, group, titleFrom } from './convert.js';
 import { request, workspace, ApiError } from './api.js';
 import { boot, say, forget, loadBoot, go } from './store.js';
+import { PIECE, steady, newId } from './files.js';
 
 export const jobs = signal([]);
 export const asking = signal(null);          // the job that is waiting for a password
 const LIVE = ['waiting', 'reading', 'working', 'finishing'];
 export const active = (j) => LIVE.includes(j.state.value);
 export const jobFor = (uid) => jobs.value.find((j) => j.uid.value === uid && j.state.value !== 'done');
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const PIECE = 8388608;
 let line = Promise.resolve();
 
 class Job {
   /** how: new | replace | insert */
   constructor(files, { how = 'new', book = null, at = 0, title = '' } = {}) {
     this.files = files; this.how = how; this.book = book; this.at = at; this.ws = workspace.value; this.password = '';
-    this.id = Math.random().toString(36).slice(2); this.name = files[0].name; this.many = files.length;
+    this.id = newId(20); this.name = files[0].name; this.many = files.length;
     this.title = signal(title || book?.title || titleFrom(files[0].name)); this.uid = signal(book?.uid || null);
     this.state = signal('waiting'); this.error = signal(null); this.info = signal(null); this.sheets = signal([]); this.sent = signal(0); this.original = signal(null); this.opts = signal({ trim: true, spreads: 'auto', wrap: false });
     this.round = 0;
@@ -30,15 +29,7 @@ class Job {
 
   req(method, path, o = {}) { return request(method, path, { ...o, ws: this.ws, signal: this.abort?.signal }); }
 
-  /** Tries again when the connection drops or the server is busy; stops at once for anything a retry cannot fix. */
-  async steady(method, path, o) {
-    for (let n = 0; ; n++) {
-      try { return await this.req(method, path, o); } catch (e) {
-        if (e.name === 'AbortError' || !(e instanceof ApiError) || ![0, 429, 500, 502, 503, 504].includes(e.status) || n >= 6) throw e;
-        await wait(Math.min(20000, 700 * 2 ** n) * (0.7 + Math.random() * 0.6));
-      }
-    }
-  }
+  steady(method, path, o) { return steady(() => this.req(method, path, o)); }
 
   async run() {
     if (this.state.value === 'stopped') return;
@@ -53,7 +44,7 @@ class Job {
       const max = boot.value.account.uid === this.ws ? boot.value.account.limits.pages : null, total = info.pages + (this.how === 'insert' ? this.book.sheets.length : 0);
       if (max !== null && total > max) throw new ApiError(402, { error: `This plan allows ${max} pages in one flipbook. This one would have ${total}.`, limit: 'pages' });
       this.sheets.value = Array(info.pages).fill(null);
-      if (!this.uid.value) { const b = await this.steady('POST', 'books', { body: { title: this.title.value, source: this.name } }); if (round !== this.round) return; this.uid.value = b.uid; forget('books'); if (this.open) go('/admin/books/' + b.uid); }
+      if (!this.uid.value) { const b = await this.steady('POST', 'books', { body: { title: this.title.value, source: this.name, key: this.id } }); if (round !== this.round) return; this.uid.value = b.uid; forget('books'); if (this.open) go('/admin/books/' + b.uid); }
       this.state.value = 'working';
       const files = await this.pages(c, round); if (round !== this.round) return;
       this.state.value = 'finishing';
@@ -98,7 +89,7 @@ class Job {
       if (file.size > boot.value.site.maxUpload * 1048576) throw new Error(`it is larger than ${boot.value.site.maxUpload} MB`);
       for (let i = 0; i < of; i++) {
         this.original.value = i / of;
-        await this.steady('POST', `books/${this.uid.value}/source`, { raw: file.slice(i * PIECE, (i + 1) * PIECE), query: { i, of, done: 1 } });
+        await this.steady('POST', `books/${this.uid.value}/source`, { raw: file.slice(i * PIECE, (i + 1) * PIECE), query: { i, of, at: i * PIECE, done: 1 } });
         if (round !== this.round) return;
       }
       forget('books');

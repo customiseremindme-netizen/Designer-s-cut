@@ -90,25 +90,55 @@ final class Notes
         return array_map(static fn ($r) => self::out($r), App::db()->all('SELECT * FROM notes WHERE book_id=? ORDER BY page, id', [$b['id']]));
     }
 
+    /** How many notes wait to be looked at, by flipbook. Strokes made in one go count as one, as they do in the list. */
+    private static function tally(string $where, array $with): array
+    {
+        $o = $last = [];
+        foreach (App::db()->all("SELECT n.book_id, n.reader, n.page, n.kind, n.created_at FROM notes n JOIN books k ON k.id=n.book_id WHERE $where AND n.done=0 ORDER BY n.book_id, n.page, n.created_at, n.id", $with) as $r) {
+            $b = (int) $r['book_id'];
+            $at = (int) $r['created_at'];
+            $key = "$b:{$r['page']}:{$r['reader']}:{$r['kind']}";
+            if (!in_array($r['kind'], ['pen', 'marker'], true) || !isset($last[$key]) || $at - $last[$key] >= 90) {
+                $o[$b] = ($o[$b] ?? 0) + 1;
+            }
+            $last[$key] = $at;
+        }
+        return $o;
+    }
+
     public static function waiting(array $b): int
     {
-        return (int) App::db()->val('SELECT COUNT(*) FROM notes WHERE book_id=? AND done=0', [$b['id']]);
+        return self::tally('n.book_id=?', [$b['id']])[(int) $b['id']] ?? 0;
     }
 
-    public static function done(array $b, string $uid, bool $done): void
+    /** For every flipbook of a customer: [book id => number]. */
+    public static function counts(int $account): array
     {
-        App::db()->val('SELECT id FROM notes WHERE book_id=? AND uid=?', [$b['id'], $uid]) ?: throw new HttpError(404);
-        App::db()->update('notes', ['done' => $done ? 1 : 0], 'book_id=? AND uid=?', [$b['id'], $uid]);
+        return self::tally('k.account_id=?', [$account]);
     }
 
-    public static function drop(array $b, string $uid): void
+    /** Runs a statement for a list of notes. A word in handwriting is many strokes, so they come in lists. */
+    private static function each(array $b, array $uids, callable $do): void
     {
-        App::db()->delete('notes', 'book_id=? AND uid=?', [$b['id'], $uid]);
+        $uids = array_values(array_filter(array_map('txt', array_slice($uids, 0, self::PER_BOOK)), static fn ($x) => $x !== ''));
+        foreach (array_chunk($uids, 400) as $some) {
+            $do('book_id=? AND uid IN (' . implode(',', array_fill(0, count($some), '?')) . ')', [$b['id'], ...$some]);
+        }
     }
 
-    /** All of them, or only what is ticked off. */
-    public static function clear(array $b, bool $done): void
+    public static function done(array $b, array $uids, bool $done): void
     {
-        App::db()->delete('notes', 'book_id=?' . ($done ? ' AND done=1' : ''), [$b['id']]);
+        self::each($b, $uids, static fn ($where, $with) => App::db()->update('notes', ['done' => $done ? 1 : 0], $where, $with));
+    }
+
+    public static function drop(array $b, array $uids): void
+    {
+        self::each($b, $uids, static fn ($where, $with) => App::db()->delete('notes', $where, $with));
+    }
+
+    /** Everything that is ticked off. */
+    public static function clear(array $b): void
+    {
+        App::db()->delete('notes', 'book_id=? AND done=1', [$b['id']]);
     }
 }
