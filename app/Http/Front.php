@@ -295,7 +295,7 @@ final class Front
     {
         $now = time();
         $o = [];
-        foreach (App::db()->all("SELECT b.* FROM books b JOIN accounts a ON a.id=b.account_id WHERE b.status='live' AND b.visibility='public' AND b.listed=1 AND b.page_count>0 AND a.status='active' AND (b.publish_at IS NULL OR b.publish_at<=?) AND (b.expires_at IS NULL OR b.expires_at>?) ORDER BY b.created_at DESC LIMIT 400", [$now, $now]) as $b) {
+        foreach (App::db()->all("SELECT b.* FROM books b JOIN accounts a ON a.id=b.account_id WHERE b.status='live' AND b.visibility='public' AND b.listed=1 AND b.page_count>0 AND a.status='active' AND (b.publish_at IS NULL OR b.publish_at<=?) AND (b.expires_at IS NULL OR b.expires_at>?) ORDER BY b.created_at DESC, b.id DESC LIMIT 400", [$now, $now]) as $b) {
             $a = Accounts::find((int) $b['account_id']);
             if (($a['brand']['listed'] || $a['kind'] === 'owner') && Billing::open($a)) {
                 $o[] = [$b, $a];

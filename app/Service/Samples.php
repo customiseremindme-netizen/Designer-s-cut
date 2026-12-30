@@ -26,7 +26,7 @@ final class Samples
         $db = App::db();
         $plans = Billing::plans();
         $plan = array_values(array_filter($plans, static fn ($p) => in_array('unbranded', $p['features'], true)))[0] ?? $plans[0] ?? null;
-        foreach (jdec((string) file_get_contents(self::dir() . '/samples.json')) as $s) {
+        foreach (array_reverse(jdec((string) file_get_contents(self::dir() . '/samples.json'))) as $s) { // The newest comes first
             if (!$plan || $db->val('SELECT 1 FROM accounts WHERE sample=1 AND name=?', [$s['brand']['name']])) {
                 continue;
             }

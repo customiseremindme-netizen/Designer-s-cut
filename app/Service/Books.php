@@ -677,6 +677,6 @@ final class Books
     public static function shown(array $a): array
     {
         $now = time();
-        return App::db()->all("SELECT * FROM books WHERE account_id=? AND status='live' AND visibility='public' AND listed=1 AND page_count>0 AND (publish_at IS NULL OR publish_at<=?) AND (expires_at IS NULL OR expires_at>?) ORDER BY position, created_at DESC", [$a['id'], $now, $now]);
+        return App::db()->all("SELECT * FROM books WHERE account_id=? AND status='live' AND visibility='public' AND listed=1 AND page_count>0 AND (publish_at IS NULL OR publish_at<=?) AND (expires_at IS NULL OR expires_at>?) ORDER BY position, created_at DESC, id DESC", [$a['id'], $now, $now]);
     }
 }

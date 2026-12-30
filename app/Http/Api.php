@@ -160,7 +160,7 @@ final class Api
     private static function books(): array
     {
         $a = Auth::account();
-        $rows = App::db()->all('SELECT * FROM books WHERE account_id=? ORDER BY position, created_at DESC', [$a['id']]);
+        $rows = App::db()->all('SELECT * FROM books WHERE account_id=? ORDER BY position, created_at DESC, id DESC', [$a['id']]);
         return ['books' => array_map(static fn ($b) => Books::card($b, $a), $rows)];
     }
 
@@ -502,7 +502,7 @@ final class Api
         if ($cur && !in_array($cur['uid'], array_column($plans, 'uid'), true)) {
             array_unshift($plans, $cur);
         }
-        return ['account' => self::accountOut($a), 'plans' => array_map(static fn ($p) => self::planPublic($p, $a), $plans), 'payments' => array_map(Billing::paymentOut(...), App::db()->all('SELECT * FROM payments WHERE account_id=? ORDER BY created_at DESC LIMIT 100', [$a['id']])), 'upi' => App::setting('upi_id') !== '' ? ['id' => App::setting('upi_id'), 'name' => App::setting('upi_name') ?: App::name()] : null, 'bank' => (string) App::setting('bank'), 'online' => Razorpay::ready(), 'gst' => App::setting('seller_gstin') !== '', 'contact' => ['email' => App::setting('contact_email'), 'whatsapp' => App::setting('contact_whatsapp')]];
+        return ['account' => self::accountOut($a), 'plans' => array_map(static fn ($p) => self::planPublic($p, $a), $plans), 'payments' => array_map(Billing::paymentOut(...), App::db()->all('SELECT * FROM payments WHERE account_id=? ORDER BY created_at DESC, id DESC LIMIT 100', [$a['id']])), 'upi' => App::setting('upi_id') !== '' ? ['id' => App::setting('upi_id'), 'name' => App::setting('upi_name') ?: App::name()] : null, 'bank' => (string) App::setting('bank'), 'online' => Razorpay::ready(), 'gst' => App::setting('seller_gstin') !== '', 'contact' => ['email' => App::setting('contact_email'), 'whatsapp' => App::setting('contact_whatsapp')]];
     }
 
     private static function pickPlan(): array
@@ -571,7 +571,7 @@ final class Api
         $db = App::db();
         $n = array_column($db->all('SELECT account_id, COUNT(*) n, SUM(bytes) b, SUM(views) v FROM books GROUP BY account_id'), null, 'account_id');
         $rows = [];
-        foreach ($db->all("SELECT * FROM accounts WHERE kind='customer' ORDER BY CASE WHEN status='pending' THEN 0 ELSE 1 END, created_at DESC") as $r) {
+        foreach ($db->all("SELECT * FROM accounts WHERE kind='customer' ORDER BY CASE WHEN status='pending' THEN 0 ELSE 1 END, created_at DESC, id DESC") as $r) {
             $a = Accounts::hydrate($r);
             $x = $n[$a['id']] ?? null;
             $rows[] = ['uid' => $a['uid'], 'name' => $a['name'], 'handle' => $a['handle'], 'status' => $a['status'], 'logo' => $a['brand']['logo'], 'accent' => $a['brand']['accent'], 'url' => Accounts::url($a), 'domain' => $a['domain'], 'state' => $a['billing']['state'], 'plan' => $a['billing']['plan']['name'] ?? null, 'until' => $a['billing']['until'], 'comp' => $a['billing']['comp'], 'books' => (int) ($x['n'] ?? 0), 'bytes' => (int) ($x['b'] ?? 0), 'views' => (int) ($x['v'] ?? 0), 'sample' => (bool) (int) $a['sample'], 'created_at' => (int) $a['created_at']];
@@ -582,7 +582,7 @@ final class Api
     private static function customerOut(array $a): array
     {
         $db = App::db();
-        return self::accountOut($a) + ['note' => (string) $a['note'], 'sample' => (bool) (int) $a['sample'], 'created_at' => (int) $a['created_at'], 'people' => array_map(static fn ($u) => ['uid' => $u['uid'], 'name' => $u['name'], 'email' => $u['email'], 'role' => $u['role'], 'status' => $u['status'], 'waiting' => $u['password'] === '', 'last' => $u['last_login'] !== null ? (int) $u['last_login'] : null], $db->all('SELECT u.*, m.role FROM users u JOIN members m ON m.user_id=u.id WHERE m.account_id=? ORDER BY u.id', [$a['id']])), 'payments' => array_map(Billing::paymentOut(...), $db->all('SELECT * FROM payments WHERE account_id=? ORDER BY created_at DESC LIMIT 100', [$a['id']])), 'books' => array_map(static fn ($b) => Books::card($b, $a), $db->all('SELECT * FROM books WHERE account_id=? ORDER BY created_at DESC LIMIT 60', [$a['id']]))];
+        return self::accountOut($a) + ['note' => (string) $a['note'], 'sample' => (bool) (int) $a['sample'], 'created_at' => (int) $a['created_at'], 'people' => array_map(static fn ($u) => ['uid' => $u['uid'], 'name' => $u['name'], 'email' => $u['email'], 'role' => $u['role'], 'status' => $u['status'], 'waiting' => $u['password'] === '', 'last' => $u['last_login'] !== null ? (int) $u['last_login'] : null], $db->all('SELECT u.*, m.role FROM users u JOIN members m ON m.user_id=u.id WHERE m.account_id=? ORDER BY u.id', [$a['id']])), 'payments' => array_map(Billing::paymentOut(...), $db->all('SELECT * FROM payments WHERE account_id=? ORDER BY created_at DESC, id DESC LIMIT 100', [$a['id']])), 'books' => array_map(static fn ($b) => Books::card($b, $a), $db->all('SELECT * FROM books WHERE account_id=? ORDER BY created_at DESC, id DESC LIMIT 60', [$a['id']]))];
     }
 
     private static function customer(string $uid): array
@@ -732,7 +732,7 @@ final class Api
     private static function payments(): array
     {
         $db = App::db();
-        $rows = $db->all('SELECT p.*, a.uid auid FROM payments p LEFT JOIN accounts a ON a.id=p.account_id ORDER BY CASE WHEN p.status=\'pending\' THEN 0 ELSE 1 END, p.created_at DESC LIMIT 400');
+        $rows = $db->all('SELECT p.*, a.uid auid FROM payments p LEFT JOIN accounts a ON a.id=p.account_id ORDER BY CASE WHEN p.status=\'pending\' THEN 0 ELSE 1 END, p.created_at DESC, p.id DESC LIMIT 400');
         $names = array_column($db->all('SELECT uid, name FROM plans'), 'name', 'uid');
         $m = strtotime(date('Y-m-01'));
         return ['payments' => array_map(static fn ($p) => ['plan' => $names[$p['plan_name']] ?? $p['plan_name'], 'account_uid' => $p['auid']] + Billing::paymentOut($p), $rows), 'month' => (int) $db->val("SELECT COALESCE(SUM(amount),0) FROM payments WHERE status='paid' AND paid_at>=?", [$m]), 'year' => (int) $db->val("SELECT COALESCE(SUM(amount),0) FROM payments WHERE status='paid' AND paid_at>=?", [time() - 86400 * 365])];
