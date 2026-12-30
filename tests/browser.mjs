@@ -48,13 +48,13 @@ const still = (p, want) => p.waitForFunction((w) => { const v = window.flipbookV
 const reach = (p, n) => p.waitForFunction((w) => { const v = window.flipbookViewer; return v?.pages.includes(w) && !(v.stage.engine.air?.length) && !v.stage.anim; }, +n, { timeout: 6000 }).then(() => true, () => false);
 const read = async (p, url) => { await p.goto(url); await still(p); };
 const signIn = async (p, email, password) => { await p.goto(s.base + '/login'); await p.fill('[name=email]', email); await p.fill('[name=password]', password); await Promise.all([p.waitForURL(/\/admin/), p.click('form .btn')]); };
-const sample = async (n) => (await s.sql('SELECT b.uid, b.slug, b.title, a.handle, a.uid AS account FROM books b JOIN accounts a ON a.id=b.account_id WHERE a.sample=1 ORDER BY b.id'))[n];
+const sample = async (brand) => (await s.sql('SELECT b.uid, b.slug, b.title, a.handle, a.uid AS account FROM books b JOIN accounts a ON a.id=b.account_id WHERE a.sample=1 AND a.name=?', brand))[0];
 
 try {
   // ---------------------------------------------------------------- set up, once, like a new owner
   await owner.go('POST', '/install', { form: { site: 'Test Studio', name: 'Asha', email: 'owner@example.com', password: 'long enough 1', samples: '1', ...(mysql ? { driver: 'mysql', host: mysql.host, port: mysql.port, db: mysql.db, user: mysql.user, dbpass: mysql.password } : { driver: 'sqlite' }) } });
   await owner.token('/admin');
-  const books = [await sample(0), await sample(1), await sample(2)], link = (x) => `${s.base}/${x.handle}/${x.slug}`;
+  const books = [await sample('Ghatam'), await sample('Vaidurya'), await sample('Kolam Tile Works')], link = (x) => `${s.base}/${x.handle}/${x.slug}`;
   const file = await pdf('Lamps 2027', 6, 'Lamp');
 
   await Promise.all([
