@@ -35,6 +35,7 @@ final class Defaults
         'viewer' => [],                   // changes to the viewer defaults for new flipbooks
         'content' => [],                  // changes to the website copy
         'home_books' => [],               // uids shown in the home hero, empty: newest public
+        'home_parts' => ['zoom', 'shop', 'report', 'notes', 'name'], // what the home page explains below it
         'terms' => '', 'privacy' => '',
     ];
 
@@ -70,7 +71,7 @@ final class Defaults
     public const FEATURES = [
         'embed' => 'Embed on any website',
         'interactive' => 'Products, video and links on the page',
-        'password' => 'Password protection',
+        'password' => 'Password, or by invitation only',
         'leads' => 'Lead forms and enquiries',
         'analytics' => 'Page by page reading reports',
         'notes' => 'Notes and corrections from readers',
@@ -101,6 +102,17 @@ final class Defaults
         'hero_text' => 'Upload a PDF. Get a catalogue people can leaf through on any screen, on your own link, with your name on it.',
         'hero_cta' => 'Start with a PDF',
         'hero_second' => 'See the library',
+        'parts_title' => 'Everything a printed catalogue does, and the part it never could.',
+        'zoom_title' => 'Sharp enough for the small print',
+        'zoom_text' => 'Pages are kept at print detail and load only when somebody looks closer. Pinch, scroll or tap to go in.',
+        'shop_title' => 'Point at a product, start a conversation',
+        'shop_text' => 'Mark products on the page with a price and a code. Readers collect what they like and send the list to your WhatsApp or inbox.',
+        'report_title' => 'See which page held them',
+        'report_text' => 'Reading time for every page, what was tapped, what was searched for. No cookies, so no banner over your cover.',
+        'notes_title' => 'Hand them the red pen',
+        'notes_text' => 'Customers and colleagues circle, draw and write on the pages. You see every remark at its place and tick it off.',
+        'name_title' => 'Your name on the door',
+        'name_text' => 'Use a link here, your own domain, or place the catalogue inside your website with one line of code. Your logo, your colours, nothing of ours.',
         'send_title' => 'Send the PDF. We’ll send back the link.',
         'send_text' => 'Prefer to have it done for you? Message us the file and we set up the catalogue, the products and the embed.',
         'pricing_title' => 'One plan per brand.',

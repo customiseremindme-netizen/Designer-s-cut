@@ -826,6 +826,7 @@ final class Api
             $set[$k] = match (true) {
                 $k === 'viewer' => Books::viewer((array) $v),
                 $k === 'content' => array_filter(array_map(static fn ($x) => Text::clean(txt($x), 1200, true), array_intersect_key((array) $v, Defaults::CONTENT)), static fn ($x) => $x !== ''),
+                $k === 'home_parts' => array_values(array_intersect($d, array_filter((array) $v, 'is_string'))),
                 $k === 'home_books' => array_values(array_filter(array_slice((array) $v, 0, 4), static fn ($x) => is_string($x) && preg_match('/^[a-z0-9]{6,20}$/', $x))),
                 in_array($k, ['terms', 'privacy'], true) => Text::clean(txt($v), 60000, true),
                 in_array($k, ['bank', 'seller_address'], true) => Text::clean(txt($v), 1000, true),

@@ -2,15 +2,17 @@
 
 A website that turns PDFs into catalogues people can leaf through, and hosts them for your customers. Every customer gets their own login, link, logo and colours. They can place catalogues on their own website, use their own domain, and pay for a plan.
 
-The name, logo, colours and all text can be changed in the admin panel.
+The name, logo, colours and the text of the website can be changed in the admin panel.
 
 ## What is in it
 
-- **Flipbooks**: drop in a PDF and share the link. Eight page-turn effects, zoom, search, contents, thumbnails, sound, full screen, right-to-left reading, 14 languages.
-- **On the page**: links, products with an enquiry list, videos, audio, picture galleries and notes.
+- **Flipbooks**: drop in a PDF and share the link. Eight page-turn effects, zoom, search, contents, thumbnails, saved pages, copying text, page sound, background music, full screen, right-to-left reading, 14 languages.
+- **On the page**: links, products with an enquiry list, videos, audio, picture galleries and pop-up texts. Videos and sounds can be uploaded.
+- **Notes from readers**: they draw on a page or pin a remark to it. You choose whether a note stays on the reader’s device, comes to you, or is open to everyone. In the editor you tick them off one by one.
 - **Customers**: own workspace, team, bookshelf, link, domain and brand. You can open any workspace from the panel.
 - **Plans**: monthly or yearly, with limits and features you choose. Payments by UPI, bank transfer or Razorpay, with receipts or GST invoices.
-- **Sharing**: embed code, QR code, password, start and end date, link previews, one offline file.
+- **Sharing**: embed code, QR code, clickable cover for emails, link previews, start and end date, one offline file.
+- **Access**: open to everyone, only with the link, with a password, or for people you invite. They open it with a code sent to their email.
 - **Numbers**: visits, time per page, clicks, searches, enquiries, and a report link for clients. No cookies.
 
 ## Put it online
@@ -22,7 +24,7 @@ It needs a web host with PHP 8.1 or newer. Nothing else has to be installed. The
 3. **Open `/install` straight away**, for example `https://catalogue.yourdomain.com/install`. Whoever completes this page first owns the website. Enter a name, your email and a password. The built-in database suits most studios. Choose MySQL if you expect hundreds of customers, and create the database in hPanel first.
 4. **Sign in at `/admin`** and set up:
    - Brand: your logo and contact details
-   - Settings, Email: a mailbox, so that invitations and enquiries arrive
+   - Settings, Email: a mailbox, so that invitations, enquiries and the codes for invited readers arrive
    - Settings, Payments: UPI, bank details or Razorpay
    - Settings, Invoices and GST: your business details
    - Plans: names, prices and limits

@@ -7,7 +7,8 @@ import { Picture } from '../ui/picture.jsx';
 import { inkOn } from '../../shared/color.js';
 import { iArrowSquareOut } from '../../shared/icons.js';
 
-const KEYS = ['name', 'tagline', 'logo', 'accent', 'contact_email', 'contact_phone', 'contact_whatsapp', 'signup', 'show_pricing', 'show_library', 'index_site', 'credit_text', 'home_books', 'terms', 'privacy', 'ga4', 'pixel'];
+const KEYS = ['name', 'tagline', 'logo', 'accent', 'contact_email', 'contact_phone', 'contact_whatsapp', 'signup', 'show_pricing', 'show_library', 'index_site', 'credit_text', 'home_books', 'home_parts', 'terms', 'privacy', 'ga4', 'pixel'];
+const PARTS = [['zoom', 'Zoom', 'A page under a magnifier.'], ['shop', 'Products', 'A product with its price. Needs a flipbook with products among those shown.'], ['report', 'Reports', 'Reading time per page, as an example.'], ['notes', 'Notes', 'A correction drawn on a page.'], ['name', 'Links and domains', 'The three kinds of address.']];
 const SIGNUP = [['open', 'Anyone, straight away', 'New customers start their trial as soon as they sign up.'], ['approval', 'Anyone, after you say yes', 'You see each new account first and let it in with one click.'], ['closed', 'Nobody', 'You add customers yourself.']];
 
 /** The panel wears the website's colour. */
@@ -22,6 +23,7 @@ function Form({ d, onSaved }) {
     onSaved(r); f.setV(from(r)); wear(r.settings.accent); loadBoot(); say('Saved. The website is up to date.');
   });
   const words = (k, label, p = {}) => <Text label={label} value={v.content[k]} onInput={(t) => f.set('content')({ ...v.content, [k]: t })} placeholder={first[k]} {...p} />, t = (k, label, p = {}) => <Text label={label} {...f.bind(k)} {...p} />;
+  const part = (k) => f.set('home_parts')(PARTS.map(([x]) => x).filter((x) => (x === k) !== v.home_parts.includes(x)));
   const pick = (u) => f.set('home_books')(v.home_books.includes(u) ? v.home_books.filter((x) => x !== u) : v.home_books.length < 4 ? [...v.home_books, u] : (say('Four fit on the home page. Take one off first.'), v.home_books));
   return <>
     <Section title="Name and look" text="Also used in emails, invoices and this panel.">
@@ -34,6 +36,10 @@ function Form({ d, onSaved }) {
       <div class="pair">{words('hero_cta', 'Main button')}{words('hero_second', 'Link to the library')}</div>
       <div class="field"><label>Flipbooks to show</label>{d.demos.length ? <div class="demo-pick">{d.demos.map((b) => <button type="button" aria-pressed={v.home_books.includes(b.uid)} onClick={() => pick(b.uid)} title={`${b.title}, ${b.by}`}><img src={b.thumb} alt="" loading="lazy" /><span class="cut" style={{ maxWidth: '100%' }}>{b.title}</span></button>)}</div> : <p class="soft">Public flipbooks from you, and from customers who allow it, can be shown here.</p>}<p class="hint">Up to four, in the order you pick them. With none picked, the newest are shown.</p></div>
       <div class="pair">{words('send_title', 'Done-for-you headline', { area: 2 })}{words('send_text', 'Done-for-you text', { area: 3 })}</div>
+    </Section>
+    <Section title="What it can do" text="Parts of the home page, below the flipbook. Switch off what you don’t need.">
+      {v.home_parts.length > 0 && words('parts_title', 'Headline above them', { area: 2 })}
+      {PARTS.map(([k, label, about]) => <><Toggle label={label} hint={about} on={v.home_parts.includes(k)} onChange={() => part(k)} />{v.home_parts.includes(k) && <div class="pair">{words(k + '_title', 'Headline', { area: 2 })}{words(k + '_text', 'Text', { area: 3 })}</div>}</>)}
     </Section>
     <Section title="New customers" text="Who can open an account on the website.">
       <fieldset class="cards" aria-label="Who can sign up">{SIGNUP.map(([k, a, b]) => <label><input type="radio" name="signup" checked={v.signup === k} onChange={() => f.set('signup')(k)} /><span><span><b>{a}</b><small>{b}</small></span></span></label>)}</fieldset>

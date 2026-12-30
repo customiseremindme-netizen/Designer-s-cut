@@ -34,6 +34,9 @@ for (const box of $$('.loupe')) {
   new ResizeObserver(place).observe(box);
 }
 
+/** A correction, drawn while you watch. Without this script it is simply there. */
+for (const box of $$('.proof')) { if (calm) break; box.classList.add('is-blank'); seen(box, () => box.classList.replace('is-blank', 'is-drawn'), '-22% 0px'); }
+
 /** The three kinds of address, typed one after another. */
 for (const box of $$('[data-names]')) {
   const names = JSON.parse(box.dataset.names), out = $('.browser-url', box);

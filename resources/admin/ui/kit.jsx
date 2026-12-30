@@ -23,7 +23,7 @@ export function Field({ label, hint, error, children, wide, id, side }) {
 export function Text({ label, hint, error, value, onInput, onDone, wide, before, area, side, type = 'text', ...p }) {
   return <Field {...{ label, hint, error, wide, side }}>{(a) => {
     const on = { value: value ?? '', onInput: (e) => onInput?.(e.currentTarget.value), onBlur: (e) => onDone?.(e.currentTarget.value), ...a, ...p };
-    if (area) return <textarea rows={area === true ? 3 : area} {...on} />;
+    if (area) { const rows = area === true ? 3 : area; return <textarea rows={rows} style={{ '--rows': rows }} {...on} />; }
     const input = <input type={type} {...on} onKeyDown={(e) => { if (e.key === 'Enter' && onDone) e.currentTarget.blur(); p.onKeyDown?.(e); }} />;
     return before ? <span class="before"><span>{before}</span>{input}</span> : input;
   }}</Field>;

@@ -128,3 +128,22 @@ function row_size(array $cards): string
     $w = array_sum(array_map(static fn ($c) => $c['trim'][0] ?? 210, $cards));
     return '--n:' . count($cards) . ';--sum:' . max(1, round($w));
 }
+
+/** A loop drawn by hand around a spot of a page, and the part of the page to show with it. Same units as the notes of the reader: 1000 across the page. */
+function pen_loop(array $h, float $ratio): array
+{
+    $high = 1000 / $ratio;
+    [$x, $y, $rx, $ry] = [($h['x'] + $h['w'] / 2) * 1000, ($h['y'] + $h['h'] / 2) * $high, max(60, $h['w'] * 590), max(60, $h['h'] * $high * 0.59)];
+    $p = [];
+    for ($i = 0; $i <= 20; $i++) {
+        $a = deg2rad(-118 + $i * 20.5);
+        $k = 0.96 + 0.006 * $i + 0.025 * sin(2.2 * $a);
+        $p[] = [$x + $rx * $k * cos($a), $y + $ry * $k * sin($a)];
+    }
+    $d = sprintf('M%.1F %.1F', ...$p[0]);
+    for ($i = 1; $i < 20; $i++) {
+        $d .= sprintf('Q%.1F %.1F %.1F %.1F', $p[$i][0], $p[$i][1], ($p[$i][0] + $p[$i + 1][0]) / 2, ($p[$i][1] + $p[$i + 1][1]) / 2);
+    }
+    $zoom = max(1, 0.7 * $ratio, min(2.4, 170 / $rx));
+    return ['path' => $d . sprintf('L%.1F %.1F', ...$p[20]), 'high' => round($high, 1), 'style' => sprintf('--z:%.3F;--x:%.4F;--y:%.4F;--r:%.4F', $zoom, $x / 1000, $y / $high, $ratio)];
+}
