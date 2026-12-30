@@ -10,7 +10,7 @@ final class Shelves
     public static function out(array $s, bool $books = false): array
     {
         $db = App::db();
-        $o = ['uid' => $s['uid'], 'slug' => $s['slug'], 'title' => $s['title'], 'intro' => (string) $s['intro'], 'visible' => (bool) (int) $s['visible'], 'settings' => jdec($s['settings']), 'count' => (int) $db->val('SELECT COUNT(*) FROM shelf_books WHERE shelf_id=?', [(int) $s['id']])];
+        $o = ['uid' => $s['uid'], 'slug' => $s['slug'], 'title' => $s['title'], 'intro' => txt($s['intro']), 'visible' => (bool) (int) $s['visible'], 'settings' => jdec($s['settings']), 'count' => (int) $db->val('SELECT COUNT(*) FROM shelf_books WHERE shelf_id=?', [(int) $s['id']])];
         if ($books) {
             $o['books'] = array_column($db->all('SELECT b.uid FROM shelf_books x JOIN books b ON b.id=x.book_id WHERE x.shelf_id=? ORDER BY x.position', [(int) $s['id']]), 'uid');
         }
@@ -26,14 +26,14 @@ final class Shelves
     {
         Accounts::need($a, 'shelves');
         $db = App::db();
-        $title = Text::clean((string) ($d['title'] ?? ''), 120) ?: throw new HttpError(422, 'Give the shelf a name', ['field' => 'title']);
+        $title = Text::clean(txt($d['title'] ?? ''), 120) ?: throw new HttpError(422, 'Give the shelf a name', ['field' => 'title']);
         $old = $uid ? ($db->one('SELECT * FROM shelves WHERE uid=? AND account_id=?', [$uid, $a['id']]) ?? throw new HttpError(404)) : null;
-        $slug = slugify((string) ($d['slug'] ?? '') ?: ($old['slug'] ?? $title), 'shelf');
+        $slug = slugify(txt($d['slug'] ?? '') ?: ($old['slug'] ?? $title), 'shelf');
         $base = $slug;
         for ($i = 2; $db->val('SELECT 1 FROM shelves WHERE account_id=? AND slug=? AND id<>?', [$a['id'], $slug, (int) ($old['id'] ?? 0)]); $i++) {
             $slug = $base . '-' . $i;
         }
-        $row = ['title' => $title, 'slug' => $slug, 'intro' => Text::clean((string) ($d['intro'] ?? ''), 1000, true), 'visible' => !empty($d['visible']) ? 1 : 0, 'settings' => '{}'];
+        $row = ['title' => $title, 'slug' => $slug, 'intro' => Text::clean(txt($d['intro'] ?? ''), 1000, true), 'visible' => !empty($d['visible']) ? 1 : 0, 'settings' => '{}'];
         return $db->tx(function () use ($db, $a, $old, $row, $d) {
             if ($old) {
                 $db->update('shelves', $row, 'id=?', [(int) $old['id']]);
@@ -43,7 +43,7 @@ final class Shelves
             }
             if (isset($d['books'])) {
                 $db->delete('shelf_books', 'shelf_id=?', [$id]);
-                foreach (array_values(array_unique(array_map('strval', array_slice((array) $d['books'], 0, 500)))) as $i => $b) {
+                foreach (array_values(array_unique(array_map(txt(...), array_slice((array) $d['books'], 0, 500)))) as $i => $b) {
                     if ($bid = (int) $db->val('SELECT id FROM books WHERE uid=? AND account_id=?', [$b, $a['id']])) {
                         $db->insert('shelf_books', ['shelf_id' => $id, 'book_id' => $bid, 'position' => $i]);
                     }

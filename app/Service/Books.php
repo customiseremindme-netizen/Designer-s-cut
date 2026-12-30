@@ -97,11 +97,11 @@ final class Books
                     $n = max($lo, min($hi, (float) $v));
                     $o[$k] = floor($n) === $n ? (int) $n : round($n, 3);
                 } elseif (in_array($k, ['color', 'color2', 'accent'], true)) {
-                    $o[$k] = Text::color((string) $v, (string) $d);
+                    $o[$k] = Text::color(txt($v), txt($d));
                 } elseif ($k === 'image') {
-                    $o[$k] = preg_match('#^(/media/[\w/.\-]+|/assets/[\w/.\-]+)$#', (string) $v) ? (string) $v : '';
+                    $o[$k] = preg_match('#^(/media/[\w/.\-]+|/assets/[\w/.\-]+)$#', txt($v)) ? txt($v) : '';
                 } else {
-                    $o[$k] = Text::clean((string) $v, 200);
+                    $o[$k] = Text::clean(txt($v), 200);
                 }
             }
             return $o;
@@ -133,16 +133,16 @@ final class Books
         $o['page'] = max(2, min(5000, (int) ($in['page'] ?? 4)));
         $o['skippable'] = !empty($in['skippable']);
         foreach (['title' => 120, 'text' => 400, 'button' => 40, 'consent' => 300] as $k => $max) {
-            $o[$k] = Text::clean((string) ($in[$k] ?? ''), $max);
+            $o[$k] = Text::clean(txt($in[$k] ?? ''), $max);
         }
         $fields = [];
         foreach (array_slice((array) ($in['fields'] ?? []), 0, 8) as $f) {
-            $label = Text::clean((string) ($f['label'] ?? ''), 80);
-            $key = preg_replace('/[^a-z0-9_]/', '', strtolower((string) ($f['key'] ?? ''))) ?: 'f' . (count($fields) + 1);
+            $label = Text::clean(txt($f['label'] ?? ''), 80);
+            $key = preg_replace('/[^a-z0-9_]/', '', strtolower(txt($f['key'] ?? ''))) ?: 'f' . (count($fields) + 1);
             $type = in_array($f['type'] ?? '', ['text', 'email', 'tel', 'textarea', 'select', 'number'], true) ? $f['type'] : 'text';
             $row = ['key' => substr($key, 0, 24), 'label' => $label, 'type' => $type, 'required' => !empty($f['required'])];
             if ($type === 'select') {
-                $row['options'] = array_values(array_filter(array_map(static fn ($x) => Text::clean((string) $x, 80), array_slice((array) ($f['options'] ?? []), 0, 30))));
+                $row['options'] = array_values(array_filter(array_map(static fn ($x) => Text::clean(txt($x), 80), array_slice((array) ($f['options'] ?? []), 0, 30))));
             }
             $fields[$row['key']] ??= $row;
         }
@@ -154,7 +154,7 @@ final class Books
     {
         $o = [];
         foreach (array_slice($in, 0, 400) as $x) {
-            $t = Text::clean((string) ($x['title'] ?? ''), 160);
+            $t = Text::clean(txt($x['title'] ?? ''), 160);
             if ($t !== '') {
                 $o[] = ['title' => $t, 'page' => max(1, min(max(1, $pages), (int) ($x['page'] ?? 1))), 'level' => max(0, min(3, (int) ($x['level'] ?? 0)))];
             }
@@ -196,7 +196,7 @@ final class Books
     public static function create(array $a, array $d): array
     {
         Accounts::room($a, 'books');
-        $title = Text::clean((string) ($d['title'] ?? ''), 200) ?: 'Untitled catalogue';
+        $title = Text::clean(txt($d['title'] ?? ''), 200) ?: 'Untitled catalogue';
         $set = self::viewer(array_replace_recursive((array) App::setting('viewer', []), (array) ($d['settings'] ?? [])));
         if ($set['accent'] === '') {
             $set['accent'] = $a['brand']['accent'];
@@ -206,7 +206,7 @@ final class Books
         }
         $now = time();
         $uid = Crypto::id(10);
-        App::db()->insert('books', ['uid' => $uid, 'account_id' => $a['id'], 'slug' => ($d['slug'] ?? '') !== '' ? self::cleanSlug((string) $d['slug'], $a['id']) : self::freeSlug($title, $a['id']), 'title' => $title, 'intro' => '', 'status' => 'draft', 'settings' => jenc(self::diff($set, Defaults::VIEWER)), 'gate' => '{}', 'outline' => '[]', 'seo' => '{}', 'access' => '{}', 'token' => Crypto::id(22), 'source_name' => Text::clean((string) ($d['source'] ?? ''), 200), 'sample' => (int) ($d['sample'] ?? 0), 'created_by' => $d['user'] ?? null, 'created_at' => $now, 'updated_at' => $now]);
+        App::db()->insert('books', ['uid' => $uid, 'account_id' => $a['id'], 'slug' => ($d['slug'] ?? '') !== '' ? self::cleanSlug(txt($d['slug']), $a['id']) : self::freeSlug($title, $a['id']), 'title' => $title, 'intro' => '', 'status' => 'draft', 'settings' => jenc(self::diff($set, Defaults::VIEWER)), 'gate' => '{}', 'outline' => '[]', 'seo' => '{}', 'access' => '{}', 'token' => Crypto::id(22), 'source_name' => Text::clean(txt($d['source'] ?? ''), 200), 'sample' => (int) ($d['sample'] ?? 0), 'created_by' => $d['user'] ?? null, 'created_at' => $now, 'updated_at' => $now]);
         return self::byUid($uid);
     }
 
@@ -216,18 +216,18 @@ final class Books
         $set = [];
         $rotate = false;
         if (isset($in['title'])) {
-            $set['title'] = Text::clean((string) $in['title'], 200) ?: throw new HttpError(422, 'Give the flipbook a title', ['field' => 'title']);
+            $set['title'] = Text::clean(txt($in['title']), 200) ?: throw new HttpError(422, 'Give the flipbook a title', ['field' => 'title']);
         }
         if (isset($in['intro'])) {
-            $set['intro'] = Text::clean((string) $in['intro'], 2000, true);
+            $set['intro'] = Text::clean(txt($in['intro']), 2000, true);
         }
         if (isset($in['slug']) && $in['slug'] !== $b['slug']) {
-            $set['slug'] = self::cleanSlug((string) $in['slug'], $a['id'], $b['id']);
+            $set['slug'] = self::cleanSlug(txt($in['slug']), $a['id'], $b['id']);
             $db->delete('slugs', 'account_id=? AND slug=?', [$a['id'], $set['slug']]);
             $db->upsert('slugs', ['account_id' => $a['id'], 'slug' => $b['slug']], ['book_id' => $b['id']]);
         }
         if (isset($in['lang'])) {
-            $set['lang'] = isset(self::languages()[$in['lang']]) ? $in['lang'] : 'en';
+            $set['lang'] = isset(self::languages()[txt($in['lang'])]) ? txt($in['lang']) : 'en';
         }
         if (isset($in['settings'])) {
             $set['settings'] = jenc(self::diff(self::viewer((array) $in['settings']), Defaults::VIEWER));
@@ -244,7 +244,7 @@ final class Books
         }
         if (isset($in['seo'])) {
             $s = array_merge($b['seo'], array_intersect_key((array) $in['seo'], self::SEO));
-            $clean = ['title' => Text::clean((string) $s['title'], 120), 'description' => Text::clean((string) $s['description'], 300), 'index' => (bool) $s['index']];
+            $clean = ['title' => Text::clean(txt($s['title']), 120), 'description' => Text::clean(txt($s['description']), 300), 'index' => (bool) $s['index']];
             if ($s['ga4'] !== '' || $s['pixel'] !== '') {
                 Accounts::need($a, 'seo');
             }
@@ -252,8 +252,8 @@ final class Books
             $set['seo'] = jenc($clean + ['ga4' => $ids['ga4'], 'pixel' => $ids['pixel']]);
         }
         if (isset($in['access'])) {
-            $d = array_values(array_unique(array_filter(array_map(static fn ($x) => Text::host((string) $x), array_slice((array) ($in['access']['domains'] ?? []), 0, 30)))));
-            $set['access'] = jenc(['domains' => $d, 'note' => Text::clean((string) ($in['access']['note'] ?? ''), 200)]);
+            $d = array_values(array_unique(array_filter(array_map(static fn ($x) => Text::host(txt($x)), array_slice((array) ($in['access']['domains'] ?? []), 0, 30)))));
+            $set['access'] = jenc(['domains' => $d, 'note' => Text::clean(txt($in['access']['note'] ?? ''), 200)]);
         }
         if (isset($in['visibility']) && in_array($in['visibility'], ['public', 'unlisted', 'password'], true)) {
             if ($in['visibility'] === 'password') {
@@ -266,11 +266,11 @@ final class Books
             $set['visibility'] = $in['visibility'];
         }
         if (($in['password'] ?? '') !== '') {
-            $set['password'] = password_hash(mb_substr((string) $in['password'], 0, 200), PASSWORD_DEFAULT);
+            $set['password'] = password_hash(mb_substr(txt($in['password']), 0, 200), PASSWORD_DEFAULT);
             $rotate = true;
         }
         if (isset($in['hint'])) {
-            $set['hint'] = Text::clean((string) $in['hint'], 200);
+            $set['hint'] = Text::clean(txt($in['hint']), 200);
         }
         foreach (['publish_at', 'expires_at'] as $k) {
             if (array_key_exists($k, $in)) {
@@ -357,6 +357,9 @@ final class Books
     {
         $file = Crypto::id(9);
         $dir = Media::dir($b['token']);
+        if (count(glob(App::dataDir('flipbooks/' . $b['uid'] . '/pages') . '/*.json', GLOB_NOSORT) ?: []) > 2 * max($b['page_count'], Accounts::limit($a, 'pages') ?? 3000) + 200) {
+            throw new HttpError(429, 'Too many unfinished uploads. Try again tomorrow');
+        }
         $out = ['bytes' => 0];
         $ext = null;
         foreach (['m', 's', 'l'] as $size) {
@@ -384,7 +387,7 @@ final class Books
     {
         $text = [];
         foreach (array_slice((array) ($meta['text'] ?? []), 0, 4000) as $t) {
-            if (is_array($t) && isset($t[4]) && ($s = Text::clean((string) $t[0], 400)) !== '') {
+            if (is_array($t) && isset($t[4]) && ($s = Text::clean(txt($t[0]), 400)) !== '') {
                 $text[] = [$s, round((float) $t[1], 4), round((float) $t[2], 4), round((float) $t[3], 4), round((float) $t[4], 4)];
             }
         }
@@ -397,6 +400,22 @@ final class Books
         $row = ['file' => $file, 'ext' => $ext, 'mw' => $size['mw'], 'mh' => $size['mh'], 'lw' => $size['lw'] ?? 0, 'bytes' => $size['bytes'], 'text' => $text, 'links' => $links];
         file_put_contents(App::dataDir('flipbooks/' . $b['uid'] . '/pages') . "/$file.json", jenc($row));
         return ['file' => $file];
+    }
+
+    /** Pages that were uploaded but never became part of the flipbook, for example because the window was closed. */
+    public static function sweep(string $uid): void
+    {
+        $b = App::db()->one('SELECT id, token FROM books WHERE uid=?', [$uid]);
+        $keep = $b ? array_flip(array_column(App::db()->all('SELECT file FROM pages WHERE book_id=?', [(int) $b['id']]), 'file')) : [];
+        foreach ($b ? glob(App::dataDir('flipbooks') . "/$uid/pages/*.json", GLOB_NOSORT) ?: [] : [] as $j) {
+            $f = basename($j, '.json');
+            if (!isset($keep[$f]) && filemtime($j) < time() - 86400) {
+                foreach (glob(Media::dir($b['token']) . "/{$f}_*", GLOB_NOSORT) ?: [] as $x) {
+                    Media::drop($b['token'] . '/' . basename($x));
+                }
+                @unlink($j);
+            }
+        }
     }
 
     /**
@@ -436,6 +455,11 @@ final class Books
                     $links[] = ['page' => $i + 1] + $l;
                 }
             }
+        }
+        $src = App::dataDir('flipbooks/' . $b['uid']) . '/source.pdf';
+        $more = $bytes - array_sum(array_map('intval', array_column($old, 'bytes'))) + (!empty($d['source_ready']) && is_file("$src.new") ? (int) filesize("$src.new") - $b['source_size'] : 0);
+        if ($more > 0) {
+            Accounts::room($a, 'storage', (int) ceil($more / 1048576));
         }
         $fresh = !array_intersect($files, array_keys($old));
         $moved = [];
@@ -478,10 +502,10 @@ final class Books
                 $set['trim_h'] = (string) round(max(1, min(5000, (float) $d['trim']['h'])), 1);
             }
             if (isset($d['tint'])) {
-                $set['tint'] = Text::color((string) $d['tint']);
+                $set['tint'] = Text::color(txt($d['tint']));
             }
             if (isset($d['source'])) {
-                $set['source_name'] = Text::clean((string) $d['source'], 200);
+                $set['source_name'] = Text::clean(txt($d['source']), 200);
             }
             $db->update('books', $set, 'id=?', [$b['id']]);
         });
@@ -503,7 +527,6 @@ final class Books
                 @unlink("$dir/$f.json");
             }
         }
-        $src = App::dataDir('flipbooks/' . $b['uid']) . '/source.pdf';
         if (!empty($d['source_ready']) && is_file("$src.new")) {
             rename("$src.new", $src);
         } elseif ($fresh && isset($d['source'])) {
@@ -559,7 +582,7 @@ final class Books
         if ($l === null) {
             $l = ['en' => 'English'];
             foreach (glob(CUT_ROOT . '/app/lang/viewer/*.json') ?: [] as $f) {
-                $l[basename($f, '.json')] = (string) (jdec((string) file_get_contents($f))['_name'] ?? basename($f, '.json'));
+                $l[basename($f, '.json')] = txt(jdec((string) file_get_contents($f))['_name'] ?? basename($f, '.json'));
             }
         }
         return $l;

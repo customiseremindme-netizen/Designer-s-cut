@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace Cut\Service;
 
-use Cut\Core\{App, Crypto, Defaults, HttpError, Request, Text};
+use Cut\Core\{App, Crypto, Defaults, HttpError, Mailer, Request, Text};
 
 /** Customers' workspaces: name, link, brand, plan features and limits. */
 final class Accounts
@@ -158,12 +158,12 @@ final class Accounts
     public static function create(array $d): array
     {
         $now = time();
-        $name = Text::clean((string) ($d['name'] ?? ''), 120);
+        $name = Text::clean(txt($d['name'] ?? ''), 120);
         if ($name === '') {
             throw new HttpError(422, 'Give the brand a name', ['field' => 'name']);
         }
-        $handle = ($d['handle'] ?? '') !== '' ? self::cleanHandle((string) $d['handle']) : self::freeHandle($name);
-        $id = App::db()->insert('accounts', ['uid' => Crypto::id(12), 'handle' => $handle, 'name' => $name, 'kind' => $d['kind'] ?? 'customer', 'status' => $d['status'] ?? 'active', 'brand' => jenc(self::cleanBrand($d['brand'] ?? [], self::BRAND)), 'bill' => jenc(self::BILL), 'note' => Text::clean((string) ($d['note'] ?? ''), 2000, true), 'sample' => (int) ($d['sample'] ?? 0), 'created_at' => $now, 'updated_at' => $now]);
+        $handle = ($d['handle'] ?? '') !== '' ? self::cleanHandle(txt($d['handle'])) : self::freeHandle($name);
+        $id = App::db()->insert('accounts', ['uid' => Crypto::id(12), 'handle' => $handle, 'name' => $name, 'kind' => $d['kind'] ?? 'customer', 'status' => $d['status'] ?? 'active', 'brand' => jenc(self::cleanBrand($d['brand'] ?? [], self::BRAND)), 'bill' => jenc(self::BILL), 'note' => Text::clean(txt($d['note'] ?? ''), 2000, true), 'sample' => (int) ($d['sample'] ?? 0), 'created_at' => $now, 'updated_at' => $now]);
         return self::find($id);
     }
 
@@ -172,12 +172,12 @@ final class Accounts
         $o = array_merge(self::BRAND, $old);
         foreach (['about' => 1200] as $k => $max) {
             if (isset($in[$k])) {
-                $o[$k] = Text::clean((string) $in[$k], $max, true);
+                $o[$k] = Text::clean(txt($in[$k]), $max, true);
             }
         }
         foreach (['address' => 400, 'ga4' => 40, 'pixel' => 40] as $k => $max) {
             if (isset($in[$k])) {
-                $o[$k] = Text::clean((string) $in[$k], $max);
+                $o[$k] = Text::clean(txt($in[$k]), $max);
             }
         }
         if ($o['ga4'] !== '' && !preg_match('/^G-[A-Z0-9]{4,20}$/i', $o['ga4'])) {
@@ -188,28 +188,28 @@ final class Accounts
         }
         foreach (['website', 'instagram', 'facebook', 'linkedin', 'youtube', 'hook'] as $k) {
             if (isset($in[$k])) {
-                $o[$k] = Text::url((string) $in[$k], 400);
+                $o[$k] = Text::url(txt($in[$k]), 400);
             }
         }
         foreach (['email', 'notify'] as $k) {
             if (isset($in[$k])) {
-                $v = trim((string) $in[$k]);
+                $v = trim(txt($in[$k]));
                 $o[$k] = $v === '' ? '' : (Text::email($v) ?: throw new HttpError(422, 'Check the email address', ['field' => $k]));
             }
         }
         foreach (['phone', 'whatsapp'] as $k) {
             if (isset($in[$k])) {
-                $v = trim((string) $in[$k]);
+                $v = trim(txt($in[$k]));
                 $o[$k] = $v === '' ? '' : (Text::phone($v) ?: throw new HttpError(422, 'Check the phone number', ['field' => $k]));
             }
         }
         foreach (['accent', 'tint'] as $k) {
             if (isset($in[$k])) {
-                $o[$k] = Text::color((string) $in[$k], $o[$k]);
+                $o[$k] = Text::color(txt($in[$k]), $o[$k]);
             }
         }
         if (isset($in['logo'])) {
-            $o['logo'] = preg_match('#^/media/a/[\w/.\-]+$#', (string) $in['logo']) ? (string) $in['logo'] : '';
+            $o['logo'] = preg_match('#^/media/a/[\w/.\-]+$#', txt($in['logo'])) ? txt($in['logo']) : '';
         }
         if (isset($in['shelf'])) {
             $o['shelf'] = in_array($in['shelf'], ['grid', 'shelf', 'list'], true) ? $in['shelf'] : 'grid';
@@ -225,10 +225,10 @@ final class Accounts
         $db = App::db();
         $set = ['updated_at' => time()];
         if (isset($in['name'])) {
-            $set['name'] = Text::clean((string) $in['name'], 120) ?: throw new HttpError(422, 'Give the brand a name', ['field' => 'name']);
+            $set['name'] = Text::clean(txt($in['name']), 120) ?: throw new HttpError(422, 'Give the brand a name', ['field' => 'name']);
         }
         if (isset($in['handle']) && $in['handle'] !== $a['handle']) {
-            $set['handle'] = self::cleanHandle((string) $in['handle'], $a['id']);
+            $set['handle'] = self::cleanHandle(txt($in['handle']), $a['id']);
             $db->delete('handles', 'handle=?', [$set['handle']]);
             $db->upsert('handles', ['handle' => $a['handle']], ['account_id' => $a['id']]);
         }
@@ -238,17 +238,17 @@ final class Accounts
         if (isset($in['bill'])) {
             $b = $a['bill'];
             foreach (['name' => 190, 'address' => 400, 'state' => 60] as $k => $max) {
-                $b[$k] = Text::clean((string) ($in['bill'][$k] ?? $b[$k]), $max, $k === 'address');
+                $b[$k] = Text::clean(txt($in['bill'][$k] ?? $b[$k]), $max, $k === 'address');
             }
-            $b['gstin'] = strtoupper(preg_replace('/\s/', '', (string) ($in['bill']['gstin'] ?? $b['gstin'])) ?? '');
+            $b['gstin'] = strtoupper(preg_replace('/\s/', '', txt($in['bill']['gstin'] ?? $b['gstin'])) ?? '');
             if ($b['gstin'] !== '' && !preg_match('/^\d{2}[A-Z0-9]{13}$/', $b['gstin'])) {
                 throw new HttpError(422, 'A GSTIN has 15 characters and starts with the state code', ['field' => 'gstin']);
             }
-            $b['email'] = Text::email((string) ($in['bill']['email'] ?? $b['email']));
+            $b['email'] = Text::email(txt($in['bill']['email'] ?? $b['email']));
             $set['bill'] = jenc($b);
         }
         if (array_key_exists('domain', $in)) {
-            $raw = trim((string) $in['domain']);
+            $raw = trim(txt($in['domain']));
             if ($raw === '') {
                 $set += ['domain' => null, 'domain_ok' => 0];
             } else {
@@ -288,7 +288,8 @@ final class Accounts
 
     // ---------------------------------------------------------------- people
 
-    public static function addUser(array $a, string $email, string $name, string $role, string $status = 'active'): array
+    /** $sure: only addresses whose owner has confirmed them, even when mail is switched off. */
+    public static function addUser(array $a, string $email, string $name, string $role, string $status = 'active', bool $sure = false): array
     {
         $db = App::db();
         $email = Text::email($email) ?: throw new HttpError(422, 'Check the email address', ['field' => 'email']);
@@ -300,6 +301,12 @@ final class Accounts
             $u = $db->one('SELECT * FROM users WHERE id=?', [$id]);
         } elseif ($db->val('SELECT 1 FROM members WHERE account_id=? AND user_id=?', [$a['id'], (int) $u['id']])) {
             throw new HttpError(422, 'They are already on this team', ['field' => 'email']);
+        } elseif ($u['password'] !== '' && !(int) $u['verified'] && ($sure || Mailer::ready())) {
+            // Anyone can type an address into a sign-up form. Access goes to its real owner only.
+            throw new HttpError(422, 'That address has an account, but nobody has confirmed the address yet. Ask them to use “Forgot password” on the sign-in page, then invite them again', ['field' => 'email']);
+        } else {
+            // An earlier invitation link may be in somebody else's hands. It must not open this workspace too.
+            $db->delete('tickets', "user_id=? AND kind='invite'", [(int) $u['id']]);
         }
         $db->insert('members', ['account_id' => $a['id'], 'user_id' => (int) $u['id'], 'role' => $role]);
         return $u + ['new' => $new];
@@ -313,7 +320,7 @@ final class Accounts
     /** Where enquiries and account notices go. */
     public static function inbox(array $a): string
     {
-        return $a['brand']['notify'] ?: $a['brand']['email'] ?: (string) (self::admins($a)[0]['email'] ?? '');
+        return $a['brand']['notify'] ?: $a['brand']['email'] ?: txt(self::admins($a)[0]['email'] ?? '');
     }
 
     public static function log(?int $account, string $type, string $text, string $link = ''): void

@@ -12,7 +12,7 @@
 html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
 body { margin: 0; background: var(--paper); color: var(--ink); font: 400 17px/1.6 Mona, system-ui, sans-serif; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
 h1, h2, h3, p, ul, figure { margin: 0; }
-h1, h2 { font-family: "Mona Wide", Mona, sans-serif; font-weight: 640; letter-spacing: -.028em; line-height: 1.04; text-wrap: balance; }
+h1, h2 { font-family: "Mona Wide", Mona, sans-serif; font-weight: 640; letter-spacing: -.028em; word-spacing: .07em; line-height: 1.04; text-wrap: balance; }
 h1 { font-size: clamp(2.3rem, 5vw, 4.6rem); }
 h2 { font-size: clamp(1.8rem, 3.6vw, 3.2rem); }
 h3 { font-size: clamp(1.3rem, 1.9vw, 1.65rem); font-weight: 650; letter-spacing: -.018em; line-height: 1.2; text-wrap: balance; }
@@ -107,7 +107,7 @@ button, input { font: inherit; color: inherit; }
 .is-door { min-height: 100dvh; display: flex; flex-direction: column; } .is-door main { flex: 1; display: grid; }
 .gatehouse { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: stretch; }
 .slip { width: min(100%, 540px); margin: auto; padding: 32px var(--gutter) 64px; display: grid; gap: 20px; } .slip h1 { font-size: clamp(1.9rem, 3vw, 2.7rem); } .slip .sub { margin-top: -8px; } .slip-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px 24px; font-size: 16px; margin-top: 4px; }
-.door { margin: 0 clamp(8px, 1.4vw, 20px) clamp(8px, 1.4vw, 20px) 0; border-radius: 20px; display: grid; place-items: center; } .is-setup .door { margin-top: clamp(8px, 1.4vw, 20px); } .door .tome-book { width: min(330px, 26vw); aspect-ratio: auto; transform: rotate(-4deg); box-shadow: 0 50px 80px -34px rgb(0 0 0 / .7); }
+.door { margin: 0 clamp(8px, 1.4vw, 20px) clamp(8px, 1.4vw, 20px) 0; border-radius: 20px; display: grid; place-items: center; } .door .tome-book { width: min(330px, 26vw); aspect-ratio: auto; transform: rotate(-4deg); box-shadow: 0 50px 80px -34px rgb(0 0 0 / .7); }
 .field { display: grid; gap: 7px; } .field label, .pick legend { font-weight: 580; font-size: 16px; } .field input { width: 100%; min-height: 50px; padding: 11px 15px; border: 1px solid #b9c4be; border-radius: 10px; background: #fff; } .field input:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: var(--accent); } .field input[aria-invalid] { border-color: var(--bad); }
 .field-pre { display: flex; align-items: center; border: 1px solid #b9c4be; border-radius: 10px; background: #fff; overflow: hidden; } .field-pre > span { flex: 0 1 auto; padding-left: 15px; color: var(--ink-2); white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; } .field-pre input { flex: 1 0 11ch; width: 0; border: 0; padding-left: 1px; border-radius: 0; } .field-pre input:focus { outline: 0; } .field-pre:focus-within { outline: 2px solid var(--accent); border-color: var(--accent); }
 .hint { font-size: 15px; color: var(--ink-2); line-height: 1.4; } .err { font-size: 15px; color: var(--bad); font-weight: 540; line-height: 1.4; } .err.is-form { padding: 12px 15px; border-radius: 10px; background: #fbeceb; }

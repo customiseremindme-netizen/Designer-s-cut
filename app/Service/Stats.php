@@ -47,9 +47,9 @@ final class Stats
     public static function track(array $d): void
     {
         $ua = Request::agent();
-        $uid = (string) ($d['b'] ?? '');
-        $v = (string) ($d['v'] ?? '');
-        if (self::isBot($ua) || !preg_match('/^[a-z0-9]{6,32}$/', $v) || !hash_equals(Books::trackKey($uid), (string) ($d['k'] ?? ''))) {
+        $uid = txt($d['b'] ?? '');
+        $v = txt($d['v'] ?? '');
+        if (self::isBot($ua) || !preg_match('/^[a-z0-9]{6,32}$/', $v) || !hash_equals(Books::trackKey($uid), txt($d['k'] ?? ''))) {
             return;
         }
         $db = App::db();
@@ -72,7 +72,7 @@ final class Stats
             if (!is_array($e) || !is_string($e[0] ?? null)) {
                 continue;
             }
-            [$type, $page, $ref] = [$e[0], max(0, min($max, (int) ($e[1] ?? 0))), Text::clean((string) ($e[2] ?? ''), 120)];
+            [$type, $page, $ref] = [$e[0], max(0, min($max, (int) ($e[1] ?? 0))), Text::clean(txt($e[2] ?? ''), 120)];
             if ($type === 'open') {
                 $open = true;
             } elseif (($type === 'view' || $type === 'stay') && $page) {
@@ -98,7 +98,7 @@ final class Stats
         if (!$open && !$views && !$hits) {
             return;
         }
-        $ref = (string) parse_url((string) ($m['ref'] ?? ''), PHP_URL_HOST);
+        $ref = (string) parse_url(txt($m['ref'] ?? ''), PHP_URL_HOST);
         $ref = preg_match('/^[a-z0-9.\-]{1,180}$/i', $ref) ? preg_replace('/^www\./', '', strtolower($ref)) : '';
         $self = preg_replace(['/^www\./', '/:\d+$/'], '', Request::host());
         $visitor = substr(hash('sha256', Crypto::hash(Request::ip() . '|' . $ua, 'visitor' . $day)), 0, 24);
@@ -108,7 +108,7 @@ final class Stats
                 $db->q('UPDATE visits SET pages=pages+?, ms=ms+?, seen_at=? WHERE id=?', [$pages, $ms, $now, (int) $row['id']]);
             } else {
                 $w = (int) ($m['w'] ?? 0);
-                $db->insert('visits', ['book_id' => $id, 'vkey' => $v, 'day' => $day, 'visitor' => $visitor, 'device' => $w && $w < 600 ? 'phone' : (!empty($m['touch']) && $w < 1400 ? 'tablet' : 'desktop'), 'browser' => self::browser($ua), 'country' => self::country((string) ($m['tz'] ?? '')), 'source' => in_array($m['src'] ?? '', ['link', 'embed', 'qr', 'shelf', 'library'], true) ? $m['src'] : 'link', 'referrer' => $ref === $self ? '' : $ref, 'pages' => $pages, 'ms' => $ms, 'created_at' => $now, 'seen_at' => $now]);
+                $db->insert('visits', ['book_id' => $id, 'vkey' => $v, 'day' => $day, 'visitor' => $visitor, 'device' => $w && $w < 600 ? 'phone' : (!empty($m['touch']) && $w < 1400 ? 'tablet' : 'desktop'), 'browser' => self::browser($ua), 'country' => self::country(txt($m['tz'] ?? '')), 'source' => in_array($m['src'] ?? '', ['link', 'embed', 'qr', 'shelf', 'library'], true) ? $m['src'] : 'link', 'referrer' => $ref === $self ? '' : $ref, 'pages' => $pages, 'ms' => $ms, 'created_at' => $now, 'seen_at' => $now]);
                 $db->q('UPDATE books SET views=views+1 WHERE id=?', [$id]);
             }
             foreach ($views as $p => $x) {
@@ -161,6 +161,21 @@ final class Stats
             }, $db->all("SELECT h.label, h.type, h.page, h.data, SUM(e.hits) n FROM event_stats e JOIN hotspots h ON h.uid=e.ref AND h.book_id=e.book_id WHERE e.book_id=? AND e.day BETWEEN ? AND ? AND e.type='click' GROUP BY h.id, h.label, h.type, h.page, h.data ORDER BY n DESC LIMIT 12", $args));
         } else {
             $o['books'] = array_map(static fn ($r) => ['uid' => $r['uid'], 'name' => $r['title'], 'n' => (int) $r['n'], 'seconds' => (int) round($r['ms'] / 1000 / max(1, $r['n']))], $db->all("SELECT b.uid, b.title, COUNT(*) n, SUM(v.ms) ms FROM visits v JOIN books b ON b.id=v.book_id WHERE $in GROUP BY b.id, b.uid, b.title ORDER BY n DESC LIMIT 10", $args));
+        }
+        return $o;
+    }
+
+    /** Numbers for a whole account. Counting takes a moment for very large ones, so a slow answer is kept for five minutes. */
+    public static function overall(int $days, int $account): array
+    {
+        $f = App::dataDir('cache') . "/stats-$account-$days-" . self::day() . '.json';
+        if (is_file($f) && filemtime($f) > time() - 300 && ($o = jdec((string) file_get_contents($f)))) {
+            return $o;
+        }
+        $t = microtime(true);
+        $o = self::report($days, null, $account);
+        if (microtime(true) - $t > .25) {
+            file_put_contents($f, jenc($o), LOCK_EX);
         }
         return $o;
     }

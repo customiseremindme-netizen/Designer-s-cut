@@ -68,9 +68,9 @@ final class Razorpay
     /** The browser reports success; trust it only when the signature matches. */
     public static function confirm(array $a, array $d): void
     {
-        $pay = (string) ($d['razorpay_payment_id'] ?? '');
-        $sub = (string) ($d['razorpay_subscription_id'] ?? '');
-        if ($pay === '' || $sub === '' || !hash_equals(hash_hmac('sha256', $pay . '|' . $sub, App::secret('razorpay_secret')), (string) ($d['razorpay_signature'] ?? ''))) {
+        $pay = txt($d['razorpay_payment_id'] ?? '');
+        $sub = txt($d['razorpay_subscription_id'] ?? '');
+        if ($pay === '' || $sub === '' || !hash_equals(hash_hmac('sha256', $pay . '|' . $sub, App::secret('razorpay_secret')), txt($d['razorpay_signature'] ?? ''))) {
             throw new HttpError(422, 'The payment could not be verified. If money left your account, contact us');
         }
         $s = self::call('GET', '/subscriptions/' . rawurlencode($sub));
@@ -94,7 +94,7 @@ final class Razorpay
     /** Link the account to the remote subscription. */
     private static function apply(array $a, array $s): void
     {
-        $plan = App::db()->one('SELECT * FROM plans WHERE uid=?', [(string) ($s['notes']['plan'] ?? '')]);
+        $plan = App::db()->one('SELECT * FROM plans WHERE uid=?', [txt($s['notes']['plan'] ?? '')]);
         $set = ['provider' => 'razorpay', 'provider_id' => (string) $s['id'], 'cancel_at_end' => 0];
         if ($plan) {
             $set['plan_id'] = (int) $plan['id'];
@@ -105,7 +105,7 @@ final class Razorpay
 
     private static function charge(array $a, array $s, string $paymentId, ?int $amount): void
     {
-        $plan = App::db()->one('SELECT * FROM plans WHERE uid=?', [(string) ($s['notes']['plan'] ?? '')]);
+        $plan = App::db()->one('SELECT * FROM plans WHERE uid=?', [txt($s['notes']['plan'] ?? '')]);
         $plan = $plan ? Billing::planOut($plan) : $a['billing']['plan'];
         if (!$plan) {
             return;
@@ -139,7 +139,7 @@ final class Razorpay
         }
         $db = App::db();
         $row = $db->one('SELECT a.* FROM accounts a JOIN subscriptions s ON s.account_id=a.id WHERE s.provider_id=?', [(string) $s['id']])
-            ?? $db->one('SELECT * FROM accounts WHERE uid=?', [(string) ($s['notes']['workspace'] ?? '')]);
+            ?? $db->one('SELECT * FROM accounts WHERE uid=?', [txt($s['notes']['workspace'] ?? '')]);
         if (!$row) {
             return;
         }

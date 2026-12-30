@@ -10,7 +10,7 @@ export const Roles = ({ value, onChange, list = ROLES }) => <fieldset class="car
 
 /** After an invitation: the link, in case the email does not arrive. */
 export function Invited({ r, name, onClose }) {
-  return <Dialog title={r.link ? 'Send them this link' : 'Added'} size="small" onClose={onClose} foot={<Button kind="main" onClick={onClose}>Done</Button>}>{r.link ? <><p>{r.sent ? `We also emailed it to ${name}.` : `Email is not set up yet, so send it to ${name} yourself, for example on WhatsApp.`} They choose a password and are in.</p><CopyField label="Invitation link" text={r.link} hint="Works for 7 days." /></> : <p>{name} already has an account here and can open this workspace with their usual password.</p>}</Dialog>;
+  return <Dialog title={r.link ? 'Send them this link' : 'Added'} size="small" onClose={onClose} foot={<Button kind="main" onClick={onClose}>Done</Button>}>{r.link ? <><p>{r.sent ? `We also emailed it to ${name}.` : `Email is not set up yet, so send it to ${name} yourself, for example on WhatsApp.`} They choose a password and are in.</p><CopyField label="Invitation link" text={r.link} hint="Works for 7 days." /></> : <p>{r.waiting ? r.sent ? `${name} was invited before and has not chosen a password yet. We emailed them a new link.` : `${name} was invited before and has not chosen a password yet. They can do that with “Forgot password” on the sign-in page.` : `${name} already has an account here and can open this workspace with their usual password.`}</p>}</Dialog>;
 }
 
 export function Team() {

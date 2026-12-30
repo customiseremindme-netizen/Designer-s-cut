@@ -47,7 +47,7 @@ final class Open
         http_response_code(204);
         header('Cache-Control: no-store');
         try {
-            Throttle::hit('track', 240, 60);
+            Throttle::hit('track', 1500, 60);
             Stats::track(Request::body());
         } catch (HttpError) {
             // Statistics never disturb the reader.
@@ -58,9 +58,10 @@ final class Open
 
     private static function lead(): never
     {
-        Throttle::hit('lead', 12, 600);
+        // Generous, because a whole exhibition hall can share one address.
+        Throttle::hit('lead', 90, 600);
         $d = Request::body();
-        [$b, $a] = self::book((string) ($d['book'] ?? ''));
+        [$b, $a] = self::book(txt($d['book'] ?? ''));
         Accounts::need($a, 'leads');
         $lead = Leads::store($b, $a, $d);
         http_response_code(200);
@@ -76,10 +77,10 @@ final class Open
     private static function unlock(): never
     {
         $d = Request::body();
-        $uid = (string) ($d['book'] ?? '');
+        $uid = txt($d['book'] ?? '');
         [$b, $a] = self::book($uid);
-        Throttle::hit('unlock', 10, 300, Request::ip() . $uid);
-        if ($b['visibility'] !== 'password' || !password_verify((string) ($d['password'] ?? ''), $b['password'])) {
+        Throttle::hit('unlock', 20, 300, Request::ip() . $uid);
+        if ($b['visibility'] !== 'password' || !password_verify(txt($d['password'] ?? ''), $b['password'])) {
             throw new HttpError(403, 'That password is not right');
         }
         Throttle::clear('unlock', Request::ip() . $uid);
@@ -95,7 +96,7 @@ final class Open
 
     public static function remembered(array $b): bool
     {
-        return Crypto::verify((string) ($_COOKIE['cut_k_' . $b['uid']] ?? '')) === 'open:' . $b['uid'] . ':' . $b['token'];
+        return Crypto::verify(txt($_COOKIE['cut_k_' . $b['uid']] ?? '')) === 'open:' . $b['uid'] . ':' . $b['token'];
     }
 
     private static function pdf(string $uid): never

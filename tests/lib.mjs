@@ -2,6 +2,7 @@
 import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -55,6 +56,40 @@ export class Client {
   async token(url = '/login') { const r = await this.get(url); this.csrf = r.text.match(/(?:name="_csrf" value|data-csrf)="([^"]+)"/)?.[1] || ''; return this.csrf; }
   async login(email, password) { await this.token(); const r = await this.go('POST', '/login', { form: { _csrf: this.csrf, email, password } }); if (r.status === 302) await this.token('/admin'); return r; }
   api(method, url, json, o = {}) { return this.go(method, '/api/' + url, { ...(json !== undefined ? { json } : {}), ...o, headers: { 'X-CSRF': this.csrf, ...(this.ws ? { 'X-Workspace': this.ws } : {}), ...(o.headers || {}) } }); }
+}
+
+/** A stand-in mail server that keeps every message the site sends. */
+export async function postbox() {
+  const all = [], words = (s) => s.replace(/\?=\s+=\?/g, '?==?').replace(/=\?UTF-8\?B\?([^?]*)\?=/g, (_, b) => Buffer.from(b, 'base64').toString('utf8'));
+  const read = (raw) => {
+    const at = raw.indexOf('\r\n\r\n'), head = Object.fromEntries(raw.slice(0, at).split(/\r\n(?![ \t])/).map((l) => { const i = l.indexOf(':'); return [l.slice(0, i).toLowerCase(), l.slice(i + 1).trim()]; }));
+    const mark = head['content-type'].match(/boundary="([^"]+)"/)[1], [text, html] = raw.slice(at).split('--' + mark).slice(1, 3).map((p) => Buffer.from(p.slice(p.indexOf('\r\n\r\n')).replace(/\s/g, ''), 'base64').toString('utf8'));
+    return { head, subject: words(head.subject), sender: words(head.from), text, html, link: text.match(/https?:\/\/\S+\/(?:reset|confirm|invoice|admin)[^\s)]*/)?.[0] };
+  };
+  const server = net.createServer((c) => {
+    let buf = '', step = '', m = {}; const say = (l) => c.write(l + '\r\n'); say('220 test');
+    c.on('error', () => {}); c.on('data', (d) => {
+      buf += d.toString('latin1');
+      for (;;) {
+        const end = step === 'data' ? '\r\n.\r\n' : '\r\n', i = buf.indexOf(end); if (i < 0) return;
+        const l = buf.slice(0, i); buf = buf.slice(i + end.length);
+        if (step === 'data') { all.push({ ...m, ...read(l.replace(/\r\n\.\./g, '\r\n.')) }); step = ''; say('250 kept'); }
+        else if (step === 'user') { m.user = Buffer.from(l, 'base64').toString(); step = 'pass'; say('334 UGFzc3dvcmQ6'); }
+        else if (step === 'pass') { m.pass = Buffer.from(l, 'base64').toString(); step = ''; say('235 welcome'); }
+        else if (/^EHLO/.test(l)) c.write('250-test\r\n250 AUTH LOGIN\r\n');
+        else if (/^AUTH LOGIN/.test(l)) { step = 'user'; say('334 VXNlcm5hbWU6'); }
+        else if (/^RCPT TO:/.test(l)) { m.to = l.match(/<(.+)>/)[1]; say('250 ok'); }
+        else if (/^DATA/.test(l)) { step = 'data'; say('354 go on'); }
+        else if (/^QUIT/.test(l)) c.end('221 bye\r\n'); else say('250 ok');
+      }
+    });
+  });
+  await new Promise((f) => server.listen(0, '127.0.0.1', f));
+  return {
+    all, port: server.address().port, close: () => server.close(),
+    /** The next message to this address, waiting for it up to four seconds. Messages are handed out once. */
+    async next(to, about = /./) { for (let i = 0; i < 80; i++) { const at = all.findIndex((x) => x.to === to && about.test(x.subject)); if (at >= 0) return all.splice(at, 1)[0]; await wait(50); } return { subject: 'nothing arrived', head: {}, text: '', html: '', sender: '' }; }
+  };
 }
 
 /** A flat-colour PNG, so tests need no picture files. */

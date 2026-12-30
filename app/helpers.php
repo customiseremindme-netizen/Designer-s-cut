@@ -28,6 +28,12 @@ function jenc(mixed $v): string
     return json_encode($v, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
 }
 
+/** Text from a request. Anything that is neither text nor a number counts as empty. */
+function txt(mixed $v): string
+{
+    return is_scalar($v) ? (string) $v : '';
+}
+
 /** JSON that is safe inside a script element. */
 function jhtml(mixed $v): string
 {

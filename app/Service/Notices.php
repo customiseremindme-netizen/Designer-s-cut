@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace Cut\Service;
 
-use Cut\Core\{App, Mailer, View};
+use Cut\Core\{App, Auth, Mailer, View};
 
 /** Emails the platform sends. */
 final class Notices
@@ -29,6 +29,20 @@ final class Notices
         return self::mail($user['email'], 'Set a new password', ["Hello {$user['name']},", 'Use this link to set a new password. It works for one hour. If you did not ask for it, you can ignore this message.'], ['Set a new password', $link]);
     }
 
+    /** A link that only their mailbox receives. */
+    public static function confirm(array $user): bool
+    {
+        if (!Mailer::ready()) {
+            return false;
+        }
+        return self::mail($user['email'], 'Confirm your email', ["Hello {$user['name']},", 'Please confirm that this address is yours. Messages about your account and enquiries from your readers come here.'], ['Confirm your email', self::confirmLink($user)]);
+    }
+
+    private static function confirmLink(array $user): string
+    {
+        return App::url('/confirm/' . Auth::ticket((int) $user['id'], 'confirm', 86400 * 14));
+    }
+
     public static function signedUp(array $a, array $user, bool $waiting): void
     {
         self::mail(self::owner(), ($waiting ? 'Approve a new customer: ' : 'New customer: ') . $a['name'], ["{$a['name']} just signed up." . ($waiting ? ' They can sign in once you approve them.' : '')], ['Open customers', App::url('/admin/customers')], [['Brand', $a['name']], ['Name', $user['name']], ['Email', $user['email']]], $user['email']);
@@ -36,7 +50,7 @@ final class Notices
 
     public static function approved(array $a, array $user): void
     {
-        self::mail($user['email'], 'Your account is ready', ["Hello {$user['name']},", "{$a['name']} is ready on " . App::name() . '. Sign in and drop in your first PDF.'], ['Sign in', App::url('/login')]);
+        self::mail($user['email'], 'Your account is ready', ["Hello {$user['name']},", "{$a['name']} is ready on " . App::name() . '. Open it and drop in your first PDF.'], ['Open your workspace', self::confirmLink($user)]);
     }
 
     public static function lead(array $a, ?array $book, array $lead): void

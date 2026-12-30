@@ -33,15 +33,15 @@ final class Setup
         $errs = [];
         if (Request::method() === 'POST' && !$blocked) {
             // The form only works from this page, on this site.
-            $o = (string) ($_SERVER['HTTP_ORIGIN'] ?? '');
+            $o = txt($_SERVER['HTTP_ORIGIN'] ?? '');
             if ($o !== '' && $o !== 'null' && parse_url($o, PHP_URL_HOST) !== preg_replace('/:\d+$/', '', Request::host())) {
                 throw new HttpError(403);
             }
             foreach ($v as $k => $_) {
-                $v[$k] = Text::clean((string) ($_POST[$k] ?? ''), 190);
+                $v[$k] = Text::clean(txt($_POST[$k] ?? ''), 190);
             }
             try {
-                self::install($v, (string) ($_POST['password'] ?? ''), (string) ($_POST['dbpass'] ?? ''));
+                self::install($v, txt($_POST['password'] ?? ''), txt($_POST['dbpass'] ?? ''));
                 Response::redirect('/admin?welcome=1');
             } catch (HttpError $x) {
                 http_response_code($x->status);
@@ -83,14 +83,17 @@ final class Setup
         }
         App::writeConfig(['url' => Request::origin(), 'key' => bin2hex(random_bytes(32)), 'db' => $db, 'static_media' => true, 'installed' => date('c')]);
         try {
-            App::saveSettings(['name' => $v['site'] ?: Defaults::SETTINGS['name'], 'mail_from' => $email]);
+            // Mail from an address on another domain, such as Gmail, tends to end up in spam.
+            $host = preg_replace('/^www\.|:\d+$/', '', Request::host()) ?? '';
+            $own = str_contains($host, '.') && !filter_var($host, FILTER_VALIDATE_IP) && !str_ends_with($email, '@' . $host);
+            App::saveSettings(['name' => $v['site'] ?: Defaults::SETTINGS['name'], 'mail_from' => $own ? 'noreply@' . $host : $email]);
             $d = App::db();
             foreach (Defaults::PLANS as $i => $p) {
                 $d->insert('plans', ['uid' => Crypto::id(10), 'limits' => jenc($p['limits']), 'features' => jenc($p['features']), 'position' => $i + 1, 'remote' => '{}', 'created_at' => time()] + $p);
             }
             $a = Accounts::create(['name' => $v['site'] ?: Defaults::SETTINGS['name'], 'handle' => slugify($v['site'], 'studio') === '' ? 'studio' : '', 'kind' => 'owner', 'brand' => ['listed' => true]]);
             $u = Accounts::addUser($a, $email, $v['name'], 'admin');
-            $d->update('users', ['platform' => 'owner', 'password' => password_hash($password, PASSWORD_DEFAULT)], 'id=?', [(int) $u['id']]);
+            $d->update('users', ['platform' => 'owner', 'verified' => 1, 'password' => password_hash($password, PASSWORD_DEFAULT)], 'id=?', [(int) $u['id']]);
         } catch (\Throwable $x) {
             @unlink(App::dataDir() . '/config.php');
             if ($db['driver'] === 'sqlite') {

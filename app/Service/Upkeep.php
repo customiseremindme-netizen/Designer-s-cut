@@ -37,6 +37,20 @@ final class Upkeep
         }
     }
 
+    /** Work for after the answer has gone out, such as sending mail. */
+    public static function later(callable $do): void
+    {
+        register_shutdown_function(static function () use ($do) {
+            self::finish();
+            ignore_user_abort(true);
+            try {
+                $do();
+            } catch (\Throwable $x) {
+                App::log('Later: ' . $x->getMessage());
+            }
+        });
+    }
+
     public static function run(): void
     {
         $db = App::db();
@@ -44,9 +58,15 @@ final class Upkeep
         $db->delete('tickets', 'expires_at<?', [$now]);
         $db->delete('throttle', 'resets_at<?', [$now]);
         $db->delete('activity', 'created_at<?', [$now - 86400 * 400]);
-        foreach (glob(App::dataDir('flipbooks') . '/*/source.pdf.new') ?: [] as $f) {
+        foreach ([...(glob(App::dataDir('flipbooks') . '/*/source.pdf.new') ?: []), ...(glob(App::dataDir('cache') . '/stats-*.json') ?: [])] as $f) {
             if (filemtime($f) < $now - 86400) {
                 @unlink($f);
+            }
+        }
+        // Flipbooks that somebody worked on in the last days may have left-over pages.
+        foreach (glob(App::dataDir('flipbooks') . '/*/pages', GLOB_NOSORT | GLOB_ONLYDIR) ?: [] as $d) {
+            if (filemtime($d) > $now - 86400 * 3) {
+                Books::sweep(basename(dirname($d)));
             }
         }
         // Reminders: a week before the end, a day before, and once it is over.

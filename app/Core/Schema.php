@@ -6,7 +6,7 @@ namespace Cut\Core;
 /** Database tables for SQLite and MySQL, with numbered upgrades. */
 final class Schema
 {
-    public const VERSION = 1;
+    public const VERSION = 2;
 
     public static function migrate(DB $db): void
     {
@@ -70,5 +70,11 @@ final class Schema
             'CREATE TABLE activity (id #ID, account_id #REF NULL, user_id #REF NULL, type VARCHAR(32) NOT NULL, text VARCHAR(255) NOT NULL, link VARCHAR(190) NOT NULL DEFAULT \'\', created_at #INT NOT NULL)',
             'CREATE INDEX activity_account ON activity (account_id, created_at)',
         ];
+    }
+
+    /** Whether somebody has opened a link that only their mailbox received. */
+    private static function v2(): array
+    {
+        return ['ALTER TABLE users ADD COLUMN verified SMALLINT NOT NULL DEFAULT 0', 'UPDATE users SET verified=1'];
     }
 }

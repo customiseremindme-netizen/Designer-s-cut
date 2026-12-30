@@ -28,12 +28,14 @@ final class Mailer
         }
         $from = self::from();
         $name = (string) (App::setting('mail_name') ?: App::name());
-        $enc = static fn (string $s): string => preg_match('/[^\x20-\x7e]/', $s) ? '=?UTF-8?B?' . base64_encode($s) . '?=' : $s;
+        // Words in other scripts are encoded in short pieces, as mail servers expect.
+        $enc = static fn (string $s): string => preg_match('/[^\x20-\x7e]/', $s) ? implode("\r\n ", array_map(static fn ($x) => '=?UTF-8?B?' . base64_encode($x) . '?=', mb_str_split($s, 11))) : $s;
+        $who = static fn (string $s): string => preg_match('/[^\x20-\x7e]/', $s) ? $enc($s) : '"' . addcslashes($s, '"\\') . '"';
         $flat = static fn (string $s): string => trim(preg_replace('/[\r\n]+/', ' ', $s) ?? '');
         $b = 'b' . bin2hex(random_bytes(12));
         $plain = trim(html_entity_decode(strip_tags(preg_replace(['#<(br|/p|/h\d|/tr|/div)[^>]*>#i', '#<a [^>]*href="([^"]+)"[^>]*>(.*?)</a>#is', '#<(style|title)[^>]*>.*?</\1>#is'], ["\n", '$2 ($1)', ''], $html) ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
         $plain = preg_replace("/[ \t]*\n\s*\n+/", "\n\n", preg_replace('/^[ \t]+/m', '', $plain) ?? '') ?? '';
-        $head = ['From' => $enc($flat($name)) . ' <' . $from . '>', 'Reply-To' => Text::email($replyTo) ?: $from, 'Date' => date('r'), 'Message-ID' => '<' . bin2hex(random_bytes(12)) . '@' . substr(strrchr($from, '@'), 1) . '>', 'MIME-Version' => '1.0', 'Content-Type' => 'multipart/alternative; boundary="' . $b . '"', 'Auto-Submitted' => 'auto-generated'];
+        $head = ['From' => $who($flat($name)) . ' <' . $from . '>', 'Reply-To' => Text::email($replyTo) ?: Text::email((string) App::setting('contact_email')) ?: $from, 'Date' => date('r'), 'Message-ID' => '<' . bin2hex(random_bytes(12)) . '@' . substr(strrchr($from, '@'), 1) . '>', 'MIME-Version' => '1.0', 'Content-Type' => 'multipart/alternative; boundary="' . $b . '"', 'Auto-Submitted' => 'auto-generated'];
         $body = "--$b\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" . chunk_split(base64_encode($plain)) . "--$b\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" . chunk_split(base64_encode($html)) . "--$b--\r\n";
         $subject = $enc($flat($subject));
         try {

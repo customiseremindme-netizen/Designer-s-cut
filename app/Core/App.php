@@ -20,6 +20,10 @@ final class App
         if (self::$data === null) {
             $env = getenv('APP_DATA_DIR') ?: ($_SERVER['APP_DATA_DIR'] ?? '');
             $beside = dirname(CUT_ROOT) . '/designers-cut-data';
+            // A subdomain's folder can lie inside another website's folder. The data goes beside that one, or a deploy of the other website could delete it.
+            if (preg_match('#^(.*?)/public_html/(.+)$#', CUT_ROOT, $m)) {
+                $beside = $m[1] . '/designers-cut-data-' . trim(preg_replace('/[^a-z0-9]+/', '-', strtolower($m[2])) ?? '', '-');
+            }
             $inside = CUT_ROOT . '/storage';
             if ($env !== '') {
                 self::$data = rtrim((string) $env, '/');
@@ -31,8 +35,9 @@ final class App
             if (!is_dir(self::$data)) {
                 @mkdir(self::$data, 0750, true);
             }
-            if (self::$data === $inside && !is_file($inside . '/.htaccess')) {
-                @file_put_contents($inside . '/.htaccess', "Require all denied\n");
+            // On some hosts this folder still lies inside another website's folder, so it always says no itself.
+            if (is_dir(self::$data) && !is_file(self::$data . '/.htaccess')) {
+                @file_put_contents(self::$data . '/.htaccess', "<IfModule mod_authz_core.c>\nRequire all denied\n</IfModule>\n<IfModule !mod_authz_core.c>\nDeny from all\n</IfModule>\n<IfModule mod_rewrite.c>\nRewriteEngine On\nRewriteRule ^ - [F]\n</IfModule>\n");
             }
         }
         $dir = self::$data . ($sub !== '' ? '/' . $sub : '');

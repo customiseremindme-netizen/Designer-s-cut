@@ -14,6 +14,7 @@ function Steps({ start }) {
   const list = [
     [start.book, 'Add your first flipbook', '/admin/books'], [start.brand, 'Upload your logo', '/admin/brand'],
     [start.contact, 'Add the contact details readers can use', '/admin/brand#contact'], [start.live, 'Publish a flipbook and share the link', '/admin/books'],
+    'email' in start && [start.email, 'Confirm your email address', '/admin/me'],
     'site' in start && [start.site, 'Put your contact details on the website', '/admin/website']
   ].filter(Boolean);
   if (list.every(([d]) => d)) return null;

@@ -11,7 +11,7 @@ final class Api
 {
     /** method, pattern, handler, least role in the workspace (or staff / owner / any) */
     private const ROUTES = [
-        ['GET', 'boot', 'boot', 'any'], ['POST', 'logout', 'logout', 'any'], ['PATCH', 'me', 'me', 'any'], ['GET', 'home', 'home', 'viewer'],
+        ['GET', 'boot', 'boot', 'any'], ['POST', 'logout', 'logout', 'any'], ['PATCH', 'me', 'me', 'any'], ['POST', 'me/confirm', 'meConfirm', 'any'], ['GET', 'home', 'home', 'viewer'],
         ['GET', 'books', 'books', 'viewer'], ['POST', 'books', 'bookCreate', 'editor'], ['POST', 'books/order', 'bookOrder', 'editor'],
         ['GET', 'books/:id', 'book', 'viewer'], ['PATCH', 'books/:id', 'bookUpdate', 'editor'], ['DELETE', 'books/:id', 'bookDelete', 'editor'], ['POST', 'books/:id/duplicate', 'bookCopy', 'editor'],
         ['POST', 'books/:id/pages', 'bookPage', 'editor'], ['POST', 'books/:id/arrange', 'bookArrange', 'editor'], ['POST', 'books/:id/source', 'bookSource', 'editor'], ['GET', 'books/:id/source', 'bookSourceGet', 'editor'],
@@ -82,7 +82,7 @@ final class Api
         foreach (Books::languages() as $k => $n) {
             $langs[] = ['id' => $k, 'name' => $n];
         }
-        return ['user' => ['uid' => $u['uid'], 'name' => $u['name'], 'email' => $u['email'], 'platform' => $u['platform']], 'role' => Auth::role($a), 'account' => self::accountOut($a),
+        return ['user' => ['uid' => $u['uid'], 'name' => $u['name'], 'email' => $u['email'], 'platform' => $u['platform'], 'verified' => (bool) (int) $u['verified'] || !Mailer::ready()], 'role' => Auth::role($a), 'account' => self::accountOut($a),
             'workspaces' => array_map(static fn ($w) => ['uid' => $w['uid'], 'name' => $w['name'], 'handle' => $w['handle'], 'kind' => $w['kind'], 'status' => $w['status'], 'logo' => jdec($w['brand'])['logo'] ?? '', 'accent' => jdec($w['brand'])['accent'] ?? ''], Auth::workspaces()),
             'site' => ['name' => App::name(), 'url' => App::baseUrl(), 'accent' => App::setting('accent'), 'currency' => App::setting('currency'), 'maxUpload' => (int) App::setting('max_upload_mb'), 'timezone' => App::setting('timezone'), 'mail' => Mailer::ready(), 'pay' => Razorpay::ready()],
             'viewer' => Books::viewer((array) App::setting('viewer', [])), 'choices' => Defaults::CHOICES, 'featureNames' => Defaults::FEATURES, 'languages' => $langs,
@@ -104,10 +104,10 @@ final class Api
             $set['name'] = $n;
         }
         $email = Request::str('email', 190);
-        $new = (string) Request::input('password', '');
+        $new = txt(Request::input('password', ''));
         if (($email !== '' && $email !== $u['email']) || $new !== '') {
             Throttle::hit('me', 10, 600);
-            if (!password_verify((string) Request::input('current', ''), $u['password'])) {
+            if (!password_verify(txt(Request::input('current', '')), $u['password'])) {
                 throw new HttpError(422, 'Your current password does not match', ['field' => 'current']);
             }
         }
@@ -116,12 +116,21 @@ final class Api
             if ($db->val('SELECT 1 FROM users WHERE email=? AND id<>?', [$set['email'], (int) $u['id']])) {
                 throw new HttpError(422, 'Another account uses that email', ['field' => 'email']);
             }
+            $set['verified'] = 0;
+            $db->delete('tickets', "user_id=? AND kind='confirm'", [(int) $u['id']]);
         }
         $db->update('users', $set, 'id=?', [(int) $u['id']]);
         if ($new !== '') {
             Auth::setPassword((int) $u['id'], $new);
         }
-        return ['ok' => true];
+        return ['ok' => true, 'sent' => isset($set['verified']) && Notices::confirm(['email' => $set['email']] + $set + $u)];
+    }
+
+    private static function meConfirm(): array
+    {
+        $u = Auth::require();
+        Throttle::hit('confirm', 5, 3600, $u['uid']);
+        return ['sent' => !(int) $u['verified'] && Notices::confirm($u)];
     }
 
     private static function home(): array
@@ -129,8 +138,11 @@ final class Api
         $a = Auth::account();
         $db = App::db();
         $books = array_map(static fn ($b) => Books::card($b, $a), $db->all('SELECT * FROM books WHERE account_id=? ORDER BY updated_at DESC LIMIT 6', [$a['id']]));
-        $o = ['stats' => Stats::report(30, null, $a['id']), 'books' => $books, 'leads' => Leads::list($a['id'], '', '', null, 5)['items'],
+        $o = ['stats' => Stats::overall(30, $a['id']), 'books' => $books, 'leads' => Leads::list($a['id'], '', '', null, 5)['items'],
             'start' => ['book' => (bool) $db->val('SELECT 1 FROM books WHERE account_id=? AND sample=0', [$a['id']]), 'live' => (bool) $db->val("SELECT 1 FROM books WHERE account_id=? AND sample=0 AND status='live'", [$a['id']]), 'brand' => $a['brand']['logo'] !== '', 'contact' => $a['brand']['whatsapp'] !== '' || $a['brand']['email'] !== '']];
+        if (!(int) Auth::require()['verified'] && !Auth::isStaff() && Mailer::ready()) {
+            $o['start']['email'] = false;
+        }
         if (Auth::isOwner() && $a['kind'] === 'owner') {
             $o['start']['site'] = App::setting('contact_email') !== '' || App::setting('contact_phone') !== '' || App::setting('contact_whatsapp') !== '';
         }
@@ -210,15 +222,16 @@ final class Api
     private static function bookOrder(): void
     {
         $a = Auth::account();
-        foreach (array_slice((array) Request::input('uids', []), 0, 2000) as $i => $u) {
-            App::db()->update('books', ['position' => $i + 1], 'uid=? AND account_id=?', [(string) $u, $a['id']]);
+        foreach (array_slice(array_values((array) Request::input('uids', [])), 0, 2000) as $i => $u) {
+            App::db()->update('books', ['position' => $i + 1], 'uid=? AND account_id=?', [txt($u), $a['id']]);
         }
     }
 
     private static function bookPage(string $uid): array
     {
         [$b, $a] = self::mine($uid);
-        return Books::storePage($b, $a, jdec((string) ($_POST['meta'] ?? '')));
+        Accounts::room($a, 'storage');
+        return Books::storePage($b, $a, jdec(txt($_POST['meta'] ?? '')));
     }
 
     private static function bookArrange(string $uid): array
@@ -304,7 +317,7 @@ final class Api
 
     private static function assetAdd(): array
     {
-        return Media::storeAsset(Auth::account(), Media::upload('file'), (string) ($_FILES['file']['name'] ?? 'picture'));
+        return Media::storeAsset(Auth::account(), Media::upload('file'), txt($_FILES['file']['name'] ?? 'picture'));
     }
 
     private static function assetDelete(string $uid): void
@@ -333,8 +346,8 @@ final class Api
     private static function shelfOrder(): void
     {
         $a = Auth::account();
-        foreach (array_slice((array) Request::input('uids', []), 0, 500) as $i => $u) {
-            App::db()->update('shelves', ['position' => $i + 1], 'uid=? AND account_id=?', [(string) $u, $a['id']]);
+        foreach (array_slice(array_values((array) Request::input('uids', [])), 0, 500) as $i => $u) {
+            App::db()->update('shelves', ['position' => $i + 1], 'uid=? AND account_id=?', [txt($u), $a['id']]);
         }
     }
 
@@ -362,7 +375,7 @@ final class Api
     private static function stats(): array
     {
         $a = Auth::account();
-        $r = Stats::report(self::days(), null, $a['id']);
+        $r = Stats::overall(self::days(), $a['id']);
         return Accounts::has($a, 'analytics') ? $r : ['basic' => true] + array_intersect_key($r, array_flip(['days', 'total', 'before', 'series', 'leads', 'books']));
     }
 
@@ -388,7 +401,7 @@ final class Api
         }
         $main = (string) parse_url(App::baseUrl(), PHP_URL_HOST);
         $ip = static fn (string $h) => array_column(@dns_get_record($h, DNS_A) ?: [], 'ip');
-        $here = $ip($main) ?: array_filter([(string) ($_SERVER['SERVER_ADDR'] ?? '')]);
+        $here = $ip($main) ?: array_filter([txt($_SERVER['SERVER_ADDR'] ?? '')]);
         $there = $ip($host);
         return ['host' => $host, 'target' => $main, 'ip' => $here[0] ?? '', 'points' => (bool) array_intersect($here, $there), 'found' => $there, 'connected' => (bool) (int) $a['domain_ok']];
     }
@@ -402,10 +415,16 @@ final class Api
     private static function invite(array $a, array $u): array
     {
         if ($u['password'] !== '') {
-            return ['link' => null, 'sent' => false];
+            return ['link' => null, 'sent' => false, 'waiting' => false];
         }
-        $link = App::url('/reset/' . Auth::ticket((int) $u['id'], 'invite', 86400 * 7));
-        return ['link' => $link, 'sent' => Notices::invite($u, $link, $a['name'])];
+        $sent = Notices::invite($u, App::url('/reset/' . Auth::ticket((int) $u['id'], 'welcome', 86400 * 7)), $a['name']);
+        return ['link' => self::mayHold($a, $u) ? App::url('/reset/' . Auth::ticket((int) $u['id'], 'invite', 86400 * 7)) : null, 'sent' => $sent, 'waiting' => true];
+    }
+
+    /** Whoever holds an invitation link can choose the password. So it is shown only when nobody else has invited this person; otherwise it goes to their mailbox alone. */
+    private static function mayHold(array $a, array $u): bool
+    {
+        return Auth::isOwner() || ($u['platform'] === '' && !App::db()->val('SELECT 1 FROM members WHERE user_id=? AND account_id<>?', [(int) $u['id'], $a['id']]));
     }
 
     private static function teamAdd(): array
@@ -461,6 +480,9 @@ final class Api
         // Only people who have never signed in, so an admin cannot take over somebody's account.
         if ($u['password'] !== '' && !Auth::isOwner()) {
             throw new HttpError(422, 'They already have a password. They can use “Forgot password” on the sign-in page');
+        }
+        if (!self::mayHold($a, $u)) {
+            throw new HttpError(422, 'Somebody else invited them too. They can use “Forgot password” on the sign-in page');
         }
         return ['link' => App::url('/reset/' . Auth::ticket((int) $u['id'], 'invite', 86400 * 7))];
     }
@@ -571,7 +593,7 @@ final class Api
     private static function customerAdd(): array
     {
         $a = App::db()->tx(static function () {
-            $a = Accounts::create(['name' => Request::str('name', 120), 'handle' => Request::str('handle', 60), 'note' => (string) Request::input('note', '')]);
+            $a = Accounts::create(['name' => Request::str('name', 120), 'handle' => Request::str('handle', 60), 'note' => txt(Request::input('note', ''))]);
             self::applyPlan($a);
             return Accounts::byUid($a['uid']);
         });
@@ -612,7 +634,7 @@ final class Api
         $a = Accounts::update($a, array_intersect_key($in, array_flip(['name', 'handle', 'brand', 'bill', 'domain'])));
         $set = [];
         if (isset($in['note'])) {
-            $set['note'] = Text::clean((string) $in['note'], 4000, true);
+            $set['note'] = Text::clean(txt($in['note']), 4000, true);
         }
         if (isset($in['status']) && in_array($in['status'], ['active', 'suspended'], true) && $a['kind'] !== 'owner') {
             $set['status'] = $in['status'];
@@ -701,8 +723,8 @@ final class Api
 
     private static function planOrder(): array
     {
-        foreach ((array) Request::input('uids', []) as $i => $u) {
-            App::db()->update('plans', ['position' => $i + 1], 'uid=?', [(string) $u]);
+        foreach (array_slice(array_values((array) Request::input('uids', [])), 0, 500) as $i => $u) {
+            App::db()->update('plans', ['position' => $i + 1], 'uid=?', [txt($u)]);
         }
         return self::plans();
     }
@@ -764,19 +786,19 @@ final class Api
             }
             $set[$k] = match (true) {
                 $k === 'viewer' => Books::viewer((array) $v),
-                $k === 'content' => array_filter(array_map(static fn ($x) => Text::clean((string) $x, 1200, true), array_intersect_key((array) $v, Defaults::CONTENT)), static fn ($x) => $x !== ''),
+                $k === 'content' => array_filter(array_map(static fn ($x) => Text::clean(txt($x), 1200, true), array_intersect_key((array) $v, Defaults::CONTENT)), static fn ($x) => $x !== ''),
                 $k === 'home_books' => array_values(array_filter(array_slice((array) $v, 0, 4), static fn ($x) => is_string($x) && preg_match('/^[a-z0-9]{6,20}$/', $x))),
-                in_array($k, ['terms', 'privacy'], true) => Text::clean((string) $v, 60000, true),
-                in_array($k, ['bank', 'seller_address'], true) => Text::clean((string) $v, 1000, true),
+                in_array($k, ['terms', 'privacy'], true) => Text::clean(txt($v), 60000, true),
+                in_array($k, ['bank', 'seller_address'], true) => Text::clean(txt($v), 1000, true),
                 is_bool($d) => (bool) $v, is_int($d) => max(0, (int) $v), is_float($d) => max(0.0, round((float) $v, 2)),
-                $k === 'accent' => Text::color((string) $v, (string) $d),
+                $k === 'accent' => Text::color(txt($v), txt($d)),
                 $k === 'signup' => in_array($v, ['open', 'approval', 'closed'], true) ? $v : $d,
                 $k === 'lapse' => $v === 'brand' ? 'brand' : 'pause',
                 $k === 'mail_driver' => in_array($v, ['php', 'smtp', 'off'], true) ? $v : $d,
                 $k === 'timezone' => in_array($v, \DateTimeZone::listIdentifiers(), true) ? $v : $d,
-                in_array($k, ['contact_email', 'mail_from'], true) => trim((string) $v) === '' ? '' : (Text::email((string) $v) ?: throw new HttpError(422, 'Check the email address', ['field' => $k])),
-                $k === 'logo' => preg_match('#^/media/a/[\w/.\-]+$#', (string) $v) ? (string) $v : '',
-                default => Text::clean((string) $v, 400),
+                in_array($k, ['contact_email', 'mail_from'], true) => trim(txt($v)) === '' ? '' : (Text::email(txt($v)) ?: throw new HttpError(422, 'Check the email address', ['field' => $k])),
+                $k === 'logo' => preg_match('#^/media/a/[\w/.\-]+$#', txt($v)) ? txt($v) : '',
+                default => Text::clean(txt($v), 400),
             };
         }
         if (($set['name'] ?? 'x') === '') {
@@ -784,7 +806,7 @@ final class Api
         }
         App::saveSettings($set);
         if (isset($in['url'])) {
-            $u = rtrim(trim((string) $in['url']), '/');
+            $u = rtrim(trim(txt($in['url'])), '/');
             if (!preg_match('#^https?://[a-z0-9.\-]+(:\d+)?$#i', $u)) {
                 throw new HttpError(422, 'Enter the full address, for example https://catalogues.example.com', ['field' => 'url']);
             }
@@ -809,7 +831,7 @@ final class Api
     {
         $db = App::db();
         $a = Accounts::hydrate($db->one("SELECT * FROM accounts WHERE kind='owner' ORDER BY id LIMIT 1"));
-        $u = Accounts::addUser($a, Request::str('email', 190), Request::str('name', 120), 'admin');
+        $u = Accounts::addUser($a, Request::str('email', 190), Request::str('name', 120), 'admin', 'active', true);
         $db->update('users', ['platform' => Request::str('platform') === 'owner' ? 'owner' : 'staff'], 'id=?', [(int) $u['id']]);
         return self::invite($a, $u) + self::staff();
     }
@@ -865,7 +887,7 @@ final class Api
             $f = fopen($tmp, 'w');
             foreach (['settings', 'accounts', 'users', 'members', 'plans', 'subscriptions', 'payments', 'books', 'pages', 'hotspots', 'slugs', 'handles', 'shelves', 'shelf_books', 'leads', 'visits', 'page_stats', 'event_stats', 'assets', 'activity'] as $t) {
                 foreach ($db->q("SELECT * FROM $t") as $r) {
-                    fwrite($f, "INSERT INTO `$t` (`" . implode('`,`', array_keys($r)) . '`) VALUES (' . implode(',', array_map(static fn ($v) => $v === null ? 'NULL' : $db->pdo->quote((string) $v), $r)) . ");\n");
+                    fwrite($f, "INSERT INTO `$t` (`" . implode('`,`', array_keys($r)) . '`) VALUES (' . implode(',', array_map(static fn ($v) => $v === null ? 'NULL' : $db->pdo->quote(txt($v)), $r)) . ");\n");
                 }
             }
             fclose($f);

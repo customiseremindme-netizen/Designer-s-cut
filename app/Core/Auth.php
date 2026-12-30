@@ -41,7 +41,7 @@ final class Auth
     public static function checkCsrf(): void
     {
         self::start();
-        $t = Request::header('X-CSRF') ?: (string) ($_POST['_csrf'] ?? '');
+        $t = Request::header('X-CSRF') ?: txt($_POST['_csrf'] ?? '');
         if ($t === '' || !hash_equals($_SESSION['csrf'], $t)) {
             throw new HttpError(419);
         }
@@ -61,11 +61,12 @@ final class Auth
 
     public static function attempt(string $email, string $password): array
     {
-        Throttle::hit('login', 12, 600);
+        Throttle::hit('login', 30, 600);
         Throttle::hit('login-email', 8, 600, $email);
         $u = App::db()->one('SELECT * FROM users WHERE email=?', [$email]);
         $hash = $u['password'] ?? '';
-        $ok = password_verify($password, $hash !== '' ? $hash : '$2y$12$' . str_repeat('x', 53));
+        // An unknown address takes as long as a wrong password, so nobody can tell them apart.
+        $ok = password_verify($password, $hash !== '' ? $hash : '$2y$' . (PHP_VERSION_ID >= 80400 ? 12 : 10) . '$' . str_repeat('x', 53));
         if (!$u || !$ok || $hash === '') {
             throw new HttpError(422, 'That email and password do not match', ['field' => 'password']);
         }
@@ -219,8 +220,16 @@ final class Auth
             throw new HttpError(422, 'Use at least 10 characters', ['field' => 'password']);
         }
         App::db()->update('users', ['password' => password_hash($password, PASSWORD_DEFAULT), 'stamp' => $s = Crypto::id(20), 'status' => 'active'], 'id=?', [$userId]);
+        // Links that could still set a password end here, whoever holds them.
+        App::db()->delete('tickets', "user_id=? AND kind<>'confirm'", [$userId]);
         if ((int) ($_SESSION['uid'] ?? 0) === $userId) {
             $_SESSION['stamp'] = $s;
         }
+    }
+
+    /** The address is really theirs: they opened a link that was only sent there. */
+    public static function verified(int $userId): void
+    {
+        App::db()->update('users', ['verified' => 1], 'id=?', [$userId]);
     }
 }

@@ -44,13 +44,13 @@ final class Billing
     public static function savePlan(?string $uid, array $d): array
     {
         $db = App::db();
-        $name = Text::clean((string) ($d['name'] ?? ''), 80) ?: throw new HttpError(422, 'Give the plan a name', ['field' => 'name']);
+        $name = Text::clean(txt($d['name'] ?? ''), 80) ?: throw new HttpError(422, 'Give the plan a name', ['field' => 'name']);
         $limits = [];
         foreach (['books', 'pages', 'storage', 'members'] as $k) {
             $v = $d['limits'][$k] ?? null;
             $limits[$k] = $v === null || $v === '' ? null : max(0, (int) $v);
         }
-        $row = ['name' => $name, 'tagline' => Text::clean((string) ($d['tagline'] ?? ''), 200), 'monthly' => max(0, (int) ($d['monthly'] ?? 0)), 'yearly' => max(0, (int) ($d['yearly'] ?? 0)), 'trial_days' => min(365, max(0, (int) ($d['trial_days'] ?? 0))), 'limits' => jenc($limits), 'features' => jenc(array_values(array_intersect(array_keys(Defaults::FEATURES), (array) ($d['features'] ?? [])))), 'highlight' => !empty($d['highlight']) ? 1 : 0, 'visible' => !empty($d['visible']) ? 1 : 0, 'position' => (int) ($d['position'] ?? 0)];
+        $row = ['name' => $name, 'tagline' => Text::clean(txt($d['tagline'] ?? ''), 200), 'monthly' => max(0, (int) ($d['monthly'] ?? 0)), 'yearly' => max(0, (int) ($d['yearly'] ?? 0)), 'trial_days' => min(365, max(0, (int) ($d['trial_days'] ?? 0))), 'limits' => jenc($limits), 'features' => jenc(array_values(array_intersect(array_keys(Defaults::FEATURES), (array) ($d['features'] ?? [])))), 'highlight' => !empty($d['highlight']) ? 1 : 0, 'visible' => !empty($d['visible']) ? 1 : 0, 'position' => (int) ($d['position'] ?? 0)];
         if ($uid) {
             $db->update('plans', $row, 'uid=?', [$uid]);
         } else {
@@ -198,8 +198,9 @@ final class Billing
         $fy = sprintf('%02d-%02d', $y % 100, ($y + 1) % 100);
         $db = App::db();
         $key = 'counter_' . $fy;
-        $n = (int) json_decode((string) $db->val('SELECT value FROM settings WHERE name=?', [$key]), true) + 1;
-        $db->upsert('settings', ['name' => $key], ['value' => (string) $n]);
+        // Counting up first locks the row, so two payments at the same moment get two numbers.
+        $db->upsert('settings', ['name' => $key], [], ['value' => 1]);
+        $n = (int) $db->val('SELECT value FROM settings WHERE name=?', [$key]);
         $prefix = trim((string) App::setting('invoice_prefix'), '/ ') ?: 'INV';
         return "$prefix/$fy/" . str_pad((string) $n, 4, '0', STR_PAD_LEFT);
     }
@@ -247,9 +248,9 @@ final class Billing
             // Paid time is added after what is left. Trials and a change of plan start straight away.
             $start = $d['start'] ?? ($s && $end > $now && $samePlan && $s['status'] !== 'trial' && $s['provider'] !== 'comp' ? $end : $now);
             $until = $d['end'] ?? self::addPeriod($start, $cycle, $times);
-            $row = ['account_id' => $a['id'], 'account_name' => $a['name'], 'plan_name' => $plan['name'], 'cycle' => $cycle, 'amount' => $t['total'], 'net' => $t['net'], 'tax' => jenc($t['lines']), 'currency' => App::setting('currency'), 'method' => $d['method'] ?? 'other', 'provider_id' => $d['provider_id'] ?? null, 'status' => 'paid', 'period_start' => $start, 'period_end' => $until, 'note' => Text::clean((string) ($d['note'] ?? ''), 200), 'buyer' => jenc(['name' => $a['bill']['name'] ?: $a['name']] + $a['bill']), 'seller' => jenc(['name' => App::setting('seller_name') ?: App::name(), 'address' => App::setting('seller_address'), 'state' => App::setting('seller_state'), 'gstin' => App::setting('seller_gstin'), 'sac' => App::setting('sac')]), 'paid_at' => $d['paid_at'] ?? $now, 'number' => self::number()];
+            $row = ['account_id' => $a['id'], 'account_name' => $a['name'], 'plan_name' => $plan['name'], 'cycle' => $cycle, 'amount' => $t['total'], 'net' => $t['net'], 'tax' => jenc($t['lines']), 'currency' => App::setting('currency'), 'method' => $d['method'] ?? 'other', 'provider_id' => $d['provider_id'] ?? null, 'status' => 'paid', 'period_start' => $start, 'period_end' => $until, 'note' => Text::clean(txt($d['note'] ?? ''), 200), 'buyer' => jenc(['name' => $a['bill']['name'] ?: $a['name']] + $a['bill']), 'seller' => jenc(['name' => App::setting('seller_name') ?: App::name(), 'address' => App::setting('seller_address'), 'state' => App::setting('seller_state'), 'gstin' => App::setting('seller_gstin'), 'sac' => App::setting('sac')]), 'paid_at' => $d['paid_at'] ?? $now, 'number' => self::number()];
             if (!empty($d['claim'])) {
-                if (!$db->update('payments', $row, "uid=? AND status='pending'", [$uid = (string) $d['claim']])) {
+                if (!$db->update('payments', $row, "uid=? AND status='pending'", [$uid = txt($d['claim'])])) {
                     throw new HttpError(409, 'That payment was already handled');
                 }
             } else {

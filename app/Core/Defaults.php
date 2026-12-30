@@ -89,7 +89,7 @@ final class Defaults
     ];
 
     /** First path segments that can never be a customer handle. */
-    public const RESERVED = ['admin', 'api', 'open', 'assets', 'media', 'embed', 'embed.js', 'oembed', 'q', 'report', 'invoice', 'install', 'login', 'logout', 'signup', 'forgot', 'reset', 'invite', 'pricing', 'plans', 'library', 'privacy', 'terms', 'about', 'contact', 'help', 'support', 'blog', 'shelf', 'shelves', 'account', 'billing', 'settings', 'static', 'public', 'storage', 'app', 'www', 'mail', 'cdn', 'sitemap', 'robots', 'favicon', 'index', 'home', 'download', 'demo'];
+    public const RESERVED = ['admin', 'api', 'open', 'assets', 'media', 'embed', 'embed.js', 'oembed', 'q', 'report', 'invoice', 'install', 'login', 'logout', 'signup', 'forgot', 'reset', 'confirm', 'invite', 'pricing', 'plans', 'library', 'privacy', 'terms', 'about', 'contact', 'help', 'support', 'blog', 'shelf', 'shelves', 'account', 'billing', 'settings', 'static', 'public', 'storage', 'app', 'www', 'mail', 'cdn', 'sitemap', 'robots', 'favicon', 'index', 'home', 'download', 'demo'];
 
     /** Website copy, by field. The admin panel lists these under Website. */
     public const CONTENT = [

@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace Cut\Http;
 
 use Cut\Core\{App, Auth, Crypto, Defaults, HttpError, Request, Response, Text, Throttle, View};
-use Cut\Service\{Accounts, Billing, Books, Documents, Notices, Shelves, Stats};
+use Cut\Service\{Accounts, Billing, Books, Documents, Notices, Shelves, Stats, Upkeep};
 
 /** Pages people see: the website, sign-in, customers' bookshelves and the flipbooks. */
 final class Front
@@ -32,6 +32,7 @@ final class Front
                 Response::redirect('/login');
             case 'forgot': self::forgot();
             case 'reset': self::reset($p[1] ?? '');
+            case 'confirm': self::confirm($p[1] ?? '');
             case 'admin': self::admin($p);
             case 'q': self::shortcut($p[1] ?? '');
             case 'report': self::report($p[1] ?? '');
@@ -58,7 +59,7 @@ final class Front
 
     private static function qs(): string
     {
-        $q = (string) ($_SERVER['QUERY_STRING'] ?? '');
+        $q = txt($_SERVER['QUERY_STRING'] ?? '');
         return $q !== '' ? '?' . $q : '';
     }
 
@@ -269,7 +270,7 @@ final class Front
     public static function content(string $k): string
     {
         $c = (array) App::setting('content', []);
-        return (string) (($c[$k] ?? '') !== '' ? $c[$k] : (Defaults::CONTENT[$k] ?? ''));
+        return txt(($c[$k] ?? '') !== '' ? $c[$k] : (Defaults::CONTENT[$k] ?? ''));
     }
 
     private static function site(string $view, array $data = [], bool $on = true): never
@@ -279,7 +280,7 @@ final class Front
         }
         $ga = (string) App::setting('ga4');
         $px = (string) App::setting('pixel');
-        Response::guard("'self'", array_filter([$ga ? 'https://www.googletagmanager.com' : '', $px ? 'https://connect.facebook.net' : '']), ['connect' => [...($ga ? ['https://*.google-analytics.com', 'https://*.analytics.google.com', 'https://*.googletagmanager.com'] : []), ...($px ? ['https://www.facebook.com'] : [])]]);
+        Response::guard("'none'", array_filter([$ga ? 'https://www.googletagmanager.com' : '', $px ? 'https://connect.facebook.net' : '']), ['connect' => [...($ga ? ['https://*.google-analytics.com', 'https://*.analytics.google.com', 'https://*.googletagmanager.com'] : []), ...($px ? ['https://www.facebook.com'] : [])]]);
         if (!headers_sent() && session_status() !== PHP_SESSION_ACTIVE) {
             header('Cache-Control: private, no-cache');
         }
@@ -313,7 +314,7 @@ final class Front
         $rows = [];
         foreach ($pick as $uid) {
             try {
-                $b = Books::byUid((string) $uid);
+                $b = Books::byUid(txt($uid));
                 $a = Accounts::find($b['account_id']);
                 if (Books::phase($b) === 'live' && $b['visibility'] === 'public' && Billing::open($a)) {
                     $rows[] = [$b, $a];
@@ -345,7 +346,7 @@ final class Front
 
     private static function next(): string
     {
-        $n = (string) ($_POST['next'] ?? $_GET['next'] ?? '');
+        $n = txt($_POST['next'] ?? $_GET['next'] ?? '');
         return preg_match('#^/(admin|invoice)(/[\w/\-]*)?$#', $n) ? $n : '/admin';
     }
 
@@ -358,7 +359,7 @@ final class Front
         if (Request::method() === 'POST') {
             try {
                 Auth::checkCsrf();
-                Auth::attempt(Text::email((string) ($_POST['email'] ?? '')), (string) ($_POST['password'] ?? ''));
+                Auth::attempt(Text::email(txt($_POST['email'] ?? '')), txt($_POST['password'] ?? ''));
                 self::markSelf();
                 Response::redirect(self::next());
             } catch (HttpError $x) {
@@ -366,7 +367,7 @@ final class Front
                 $err = $x->getMessage();
             }
         }
-        self::site('login', ['err' => $err, 'next' => self::next(), 'email' => (string) ($_POST['email'] ?? '')]);
+        self::site('login', ['err' => $err, 'next' => self::next(), 'email' => txt($_POST['email'] ?? '')]);
     }
 
     /** Your own visits are left out of the statistics on this device. */
@@ -382,15 +383,15 @@ final class Front
             Response::redirect('/admin');
         }
         $plans = Billing::plans(true);
-        $v = ['brand' => '', 'handle' => '', 'name' => '', 'email' => '', 'plan' => Request::query('plan') ?: (string) (array_values(array_filter($plans, static fn ($p) => $p['highlight']))[0]['uid'] ?? $plans[0]['uid'] ?? '')];
+        $v = ['brand' => '', 'handle' => '', 'name' => '', 'email' => '', 'plan' => Request::query('plan') ?: txt(array_values(array_filter($plans, static fn ($p) => $p['highlight']))[0]['uid'] ?? $plans[0]['uid'] ?? '')];
         $errs = [];
         if ($mode !== 'closed' && Request::method() === 'POST') {
             Auth::checkCsrf();
             foreach ($v as $k => $_) {
-                $v[$k] = Text::clean((string) ($_POST[$k] ?? ''), 190);
+                $v[$k] = Text::clean(txt($_POST[$k] ?? ''), 190);
             }
             try {
-                Throttle::hit('signup', 6, 3600);
+                Throttle::hit('signup', 12, 3600);
                 if (($_POST['website'] ?? '') !== '') { // Only robots fill in this hidden field.
                     throw new HttpError(422, 'Please try again');
                 }
@@ -398,7 +399,7 @@ final class Front
                 if ($v['name'] === '') {
                     throw new HttpError(422, 'Enter your name', ['field' => 'name']);
                 }
-                $pass = (string) ($_POST['password'] ?? '');
+                $pass = txt($_POST['password'] ?? '');
                 if (mb_strlen($pass) < 10) {
                     throw new HttpError(422, 'Use at least 10 characters', ['field' => 'password']);
                 }
@@ -418,7 +419,12 @@ final class Front
                     return [$a, App::db()->one('SELECT * FROM users WHERE id=?', [(int) $u['id']])];
                 });
                 Accounts::log($a['id'], 'signup', $a['name'] . ' signed up', '/admin/customers/' . $a['uid']);
-                Notices::signedUp($a, $u, $wait);
+                Upkeep::later(static function () use ($a, $u, $wait) {
+                    Notices::signedUp($a, $u, $wait);
+                    if (!$wait) {
+                        Notices::confirm($u);
+                    }
+                });
                 if ($wait) {
                     self::site('signup', ['done' => true, 'mode' => $mode, 'plans' => $plans, 'v' => $v, 'errs' => []]);
                 }
@@ -443,9 +449,9 @@ final class Front
             try {
                 Auth::checkCsrf();
                 Throttle::hit('forgot', 6, 3600);
-                $u = App::db()->one("SELECT * FROM users WHERE email=? AND status='active'", [Text::email((string) ($_POST['email'] ?? ''))]);
+                $u = App::db()->one("SELECT * FROM users WHERE email=? AND status='active'", [Text::email(txt($_POST['email'] ?? ''))]);
                 if ($u) {
-                    Notices::reset($u, App::url('/reset/' . Auth::ticket((int) $u['id'], 'reset', 3600)));
+                    Upkeep::later(static fn () => Notices::reset($u, App::url('/reset/' . Auth::ticket((int) $u['id'], 'reset', 3600))));
                 }
                 $sent = true;
             } catch (HttpError $x) {
@@ -459,12 +465,17 @@ final class Front
     private static function reset(string $token): never
     {
         $u = Auth::redeem($token);
+        $u = $u && $u['kind'] !== 'confirm' ? $u : null;
         $err = null;
         if ($u && Request::method() === 'POST') {
             try {
                 Auth::checkCsrf();
-                Auth::setPassword((int) $u['id'], (string) ($_POST['password'] ?? ''));
-                Auth::redeem($token, true);
+                Auth::setPassword((int) $u['id'], txt($_POST['password'] ?? ''));
+                if ($u['kind'] === 'invite') {
+                    Upkeep::later(static fn () => Notices::confirm($u)); // This link may have travelled by hand, so it proves nothing about the mailbox.
+                } else {
+                    Auth::verified((int) $u['id']);
+                }
                 Auth::login(App::db()->one('SELECT * FROM users WHERE id=?', [(int) $u['id']]));
                 self::markSelf();
                 Response::redirect('/admin');
@@ -475,6 +486,20 @@ final class Front
         Auth::csrf();
         header('Referrer-Policy: no-referrer');
         self::site('reset', ['user' => $u, 'err' => $err]);
+    }
+
+    private static function confirm(string $token): never
+    {
+        $u = Auth::redeem($token); // Stays valid, because mail scanners open links before people do.
+        if ($u && $u['kind'] === 'confirm') {
+            Auth::verified((int) $u['id']);
+        } else {
+            $u = null;
+        }
+        Response::guard("'none'");
+        header('Referrer-Policy: no-referrer');
+        View::page('notice', $u ? ['title' => 'Your email is confirmed', 'text' => $u['email'] . ' belongs to you, and your workspace is ready.', 'button' => ['Open your workspace', '/admin']]
+            : ['title' => 'This link no longer works', 'text' => 'It may have been used already or run out. You can send a new one from Your details.', 'button' => ['Sign in', '/admin/me']], $u ? 200 : 404);
     }
 
     private static function admin(array $p): never
@@ -490,7 +515,7 @@ final class Front
             }
             self::flipbook($b, $a, true);
         }
-        Response::guard("'self'", ["'wasm-unsafe-eval'", 'https://checkout.razorpay.com'], ['connect' => ['https://api.razorpay.com', 'https://lumberjack.razorpay.com']]);
+        Response::guard("'none'", ["'wasm-unsafe-eval'", 'https://checkout.razorpay.com'], ['connect' => ['https://api.razorpay.com', 'https://lumberjack.razorpay.com']]);
         header('X-Robots-Tag: noindex');
         View::page('admin', ['csrf' => Auth::csrf()]);
     }

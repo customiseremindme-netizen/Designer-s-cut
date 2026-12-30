@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { Client, done, is, ok, png, root, section, server } from './lib.mjs';
+import { Client, done, is, ok, png, postbox, root, section, server } from './lib.mjs';
 
 const mysql = process.env.TEST_MYSQL ? JSON.parse(process.env.TEST_MYSQL) : null;
 const s = await server();
@@ -36,6 +36,9 @@ try {
   r = await owner.go('POST', '/install', { form: { ...first, password: 'long enough 1' }, headers: { Origin: 'https://evil.example' } }); is(r.status, 403, 'another site cannot submit the installer');
   r = await owner.go('POST', '/install', { form: { ...first, password: 'long enough 1' } }); is([r.status, r.headers.location], [302, '/admin?welcome=1'], 'installation finishes');
   is((await guest().go('POST', '/install', { form: first })).headers.location, '/admin', 'it cannot run twice');
+  // A stand-in for Razorpay. Its address goes into the settings file now, because PHP looks for changes to that file only every other second.
+  let razorpay = null; const mock = http.createServer((q, a) => razorpay(q, a)).listen(0);
+  await new Promise((f) => mock.once('listening', f)); s.php('$c = Cut\\Core\\App::config(); Cut\\Core\\App::writeConfig(["razorpay_api" => $argv[1]] + $c);', `http://127.0.0.1:${mock.address().port}`);
   await owner.token('/admin'); ok(owner.csrf, 'the owner is signed in');
 
   section('Sign-in');
@@ -159,6 +162,27 @@ try {
   is([(await pri.api('GET', 'books')).status, (await pri.api('POST', 'books', { title: 'no' })).status, (await pri.api('GET', 'team')).status], [200, 403, 403], 'viewers can look but not change');
   const me = (await kum.api('GET', 'team')).json.people.find((p) => p.you); is((await kum.api('DELETE', `team/${me.uid}`)).status, 422, 'the last admin stays');
 
+  section('Email');
+  const post = await postbox(), way = (link) => new URL(link).pathname, dead = async (link) => (await guest().get(way(link))).text.includes('no longer works');
+  const choose = async (link, password) => { const c = guest(); await c.token(way(link)); await c.go('POST', way(link), { form: { _csrf: c.csrf, password } }); await c.token('/admin'); return c; };
+  await owner.api('PATCH', 'settings', { mail_driver: 'smtp', smtp_host: '127.0.0.1', smtp_port: post.port, smtp_secure: 'none', smtp_user: 'studio', smtp_pass: 's3cret pass', mail_from: 'hello@studio.example', mail_name: 'Silks, "Gold" & Co' });
+  r = await owner.api('POST', 'settings/mail-test', {}); let mail = await post.next('owner@example.com'); is([r.status, mail.user, mail.pass, mail.head.from], [200, 'studio', 's3cret pass', '"Silks, \\"Gold\\" & Co" <hello@studio.example>'], 'a test message goes out, with the name in quotes');
+  const tamil = 'குமரன் சில்க்ஸ் பட்டு நிலையம், காஞ்சிபுரம் 🪔🪔🪔🪔🪔🪔🪔🪔🪔🪔🪔🪔'; await owner.api('PATCH', 'settings', { mail_name: tamil }); await owner.api('POST', 'settings/mail-test', {}); mail = await post.next('owner@example.com');
+  ok(mail.sender === `${tamil} <hello@studio.example>` && mail.head.from.split(/\s+/).every((w) => w.length <= 75), 'names in other scripts arrive whole', mail.sender); await owner.api('PATCH', 'settings', { mail_name: '' });
+  r = await owner.api('POST', 'customers', { name: 'Nila Homes', email: 'nila@example.com', person: 'Nila <b>', plan: brand.uid, kind: 'free' }); const nilaHomes = r.json; mail = await post.next('nila@example.com'); ok(mail.link?.includes('/reset/') && mail.link !== r.json.link && mail.html.includes('Nila &lt;b&gt;'), 'an invitation is emailed', mail.text);
+  const nila = await choose(mail.link, 'moon and river'); is((await nila.api('GET', 'boot')).json.user.verified, true, 'a link from the mailbox confirms the address');
+  const team = (c, email, name = 'Someone') => c.api('POST', 'team', { email, name, role: 'editor' });
+  r = await team(kum, 'sara@example.com'); const shown = r.json.link; ok(shown && r.json.sent, 'whoever invites somebody first can also pass the link on'); r = await team(nila, 'sara@example.com'); is([r.status, r.json.link, r.json.sent, r.json.waiting], [200, null, true, true], 'for the next one it goes to the mailbox alone'); is(await dead(shown), true, 'and the first link ends');
+  const sara = r.json.people.find((p) => p.email === 'sara@example.com').uid; is([(await kum.api('POST', `team/${sara}/link`, {})).status, (await nila.api('POST', `team/${sara}/link`, {})).status, (await owner.api('POST', `team/${sara}/link`, {}, { headers: { 'X-Workspace': nilaHomes.uid } })).status], [422, 422, 200], 'only the studio can make another');
+  r = await team(kum, 'dev@example.com'); const early = r.json.link, dev = r.json.people.find((p) => p.email === 'dev@example.com').uid; r = await owner.api('POST', 'staff', { email: 'dev@example.com', name: 'Dev', platform: 'staff' }); is([r.status, await dead(early), (await kum.api('POST', `team/${dev}/link`, {})).status], [200, true, 422], 'nobody can slip into the studio through an old invitation'); await owner.api('DELETE', `staff/${dev}`);
+  const fake = await choose((await team(kum, 'lila@example.com')).json.link, 'not really lila'); is((await fake.api('GET', 'boot')).json.user.verified, false, 'a link passed on by hand confirms nothing');
+  is([(await team(nila, 'lila@example.com')).status, (await owner.api('POST', 'staff', { email: 'lila@example.com', platform: 'staff' })).status], [422, 422], 'such an account gets no further access');
+  const forgot = async (email) => { const c = guest(); await c.token('/forgot'); return (await c.go('POST', '/forgot', { form: { _csrf: c.csrf, email } })).text.replaceAll(email, '').replace(/value="[^"]*"/g, ''); }; const same = await forgot('lila@example.com') === await forgot('nobody@example.com'); mail = await post.next('lila@example.com', /new password/); ok(same && mail.link && !post.all.some((m) => m.to === 'nobody@example.com'), 'a forgotten password: the page does not tell who has an account');
+  const lila = await choose(mail.link, 'the real lila 1'); is([(await fake.api('GET', 'boot')).status, (await lila.api('GET', 'boot')).json.user.verified, await dead(mail.link)], [401, true, true], 'the owner of the mailbox takes the account back'); r = await team(nila, 'lila@example.com'); is([r.status, r.json.link, r.json.waiting], [200, null, false], 'and can be invited again');
+  r = await pri.api('POST', 'me/confirm', {}); mail = await post.next('priya@example.com', /Confirm/); is([r.json.sent, await dead(mail.link.replace('/confirm/', '/reset/')), (await guest().get(way(mail.link))).text.includes('is confirmed'), (await pri.api('GET', 'boot')).json.user.verified], [true, true, true, true], 'confirm an address later'); is(await dead('http://x/confirm/abcdefghijklmnopqrstuvwxyz'), true, 'made-up links do nothing');
+  await pri.api('PATCH', 'me', { email: 'priya.new@example.com', current: 'another pass 1' }); mail = await post.next('priya.new@example.com', /Confirm/); is([(await pri.api('GET', 'boot')).json.user.verified, !!mail.link], [false, true], 'a new address has to be confirmed again');
+  await ask({ book: kb.uid, kind: 'enquiry', values: { name: 'Ravi, Sons', email: 'ravi@example.com', message: 'Hello <i>there</i>' }, items: [{ name: 'Saree', code: 'K-7', price: '₹18,000', qty: 3 }] }); mail = await post.next('kumaran@example.com', /Enquiry/); ok(mail.subject === 'Enquiry from Ravi, Sons' && mail.head['reply-to'] === 'ravi@example.com' && mail.text.includes('3 × Saree K-7') && mail.html.includes('&lt;i&gt;there') && !mail.html.includes('<i>there'), 'an enquiry reaches the customer, and a reply reaches the reader', mail.text);
+
   section('Own domain');
   r = await kum.api('PATCH', 'account', { domain: 'https://www.catalogue.kumaran.example/' }); is(r.json.domain, 'catalogue.kumaran.example', 'save a domain');
   r = await guest().get('/kanchipuram', { host: 'catalogue.kumaran.example', headers: { 'X-Forwarded-Proto': 'https' } }); c = flip(r.text); is([r.status, c?.links.share, c?.credit], [200, 'https://catalogue.kumaran.example/kanchipuram', undefined], 'catalogues answer on it, without our name');
@@ -197,10 +221,9 @@ try {
 
   section('Razorpay');
   const calls = []; const now = () => Math.floor(Date.now() / 1000); const subs = {};
-  const mock = http.createServer((q, a) => { let d = ''; q.on('data', (x) => { d += x; }); q.on('end', () => { const j = d ? JSON.parse(d) : {}; calls.push([q.method, q.url, j]); const send = (o, st = 200) => { a.writeHead(st, { 'Content-Type': 'application/json' }); a.end(JSON.stringify(o)); }; if (q.headers.authorization !== 'Basic ' + Buffer.from('rzp_test:sekret').toString('base64')) return send({ error: { description: 'Authentication failed' } }, 401); if (q.url === '/plans') return send({ id: 'plan_' + calls.length }); if (q.method === 'POST' && q.url === '/subscriptions') { const id = 'sub_' + calls.length; subs[id] = { id, status: 'created', notes: j.notes, plan_id: j.plan_id, start_at: j.start_at || null, current_start: now(), current_end: now() + 30 * 86400 }; return send(subs[id]); } const m = q.url.match(/^\/subscriptions\/(\w+)(\/cancel)?$/); return m && subs[m[1]] ? send(subs[m[1]]) : send({}, 404); }); }).listen(0);
-  await new Promise((f) => mock.once('listening', f)); s.php('$c = Cut\\Core\\App::config(); Cut\\Core\\App::writeConfig(["razorpay_api" => $argv[1]] + $c);', `http://127.0.0.1:${mock.address().port}`);
+  razorpay = (q, a) => { let d = ''; q.on('data', (x) => { d += x; }); q.on('end', () => { const j = d ? JSON.parse(d) : {}; calls.push([q.method, q.url, j]); const send = (o, st = 200) => { a.writeHead(st, { 'Content-Type': 'application/json' }); a.end(JSON.stringify(o)); }; if (q.headers.authorization !== 'Basic ' + Buffer.from('rzp_test:sekret').toString('base64')) return send({ error: { description: 'Authentication failed' } }, 401); if (q.url === '/plans') return send({ id: 'plan_' + calls.length }); if (q.method === 'POST' && q.url === '/subscriptions') { const id = 'sub_' + calls.length; subs[id] = { id, status: 'created', notes: j.notes, plan_id: j.plan_id, start_at: j.start_at || null, current_start: now(), current_end: now() + 30 * 86400 }; return send(subs[id]); } const m = q.url.match(/^\/subscriptions\/(\w+)(\/cancel)?$/); return m && subs[m[1]] ? send(subs[m[1]]) : send({}, 404); }); };
   await owner.api('PATCH', 'settings', { razorpay_on: true, razorpay_key: 'rzp_test', razorpay_secret: 'sekret', razorpay_webhook: 'hooksecret' });
-  r = (await owner.api('GET', 'settings')).json.settings; is([r.razorpay_secret, r.razorpay_webhook, r.smtp_pass], [true, true, false], 'secrets never come back');
+  r = await owner.api('GET', 'settings'); is([r.json.settings.razorpay_secret, r.json.settings.razorpay_webhook, r.json.settings.smtp_pass, r.text.includes('s3cret')], [true, true, true, false], 'secrets never come back');
   s.sql("UPDATE subscriptions SET provider='manual', status='trial', period_end=? WHERE account_id=(SELECT id FROM accounts WHERE uid=?)", now() - 60, cust.uid);
   r = await kum.api('POST', 'billing/checkout', { plan: studio.uid, cycle: 'monthly' }); is([r.status, r.json.key, r.json.amount], [200, 'rzp_test', 176882], 'checkout opens'); const sub = r.json.subscription_id;
   const sign = (p) => crypto.createHmac('sha256', 'sekret').update(p + '|' + sub).digest('hex');
@@ -215,10 +238,13 @@ try {
   section('Sign-up');
   const nu = guest(); await nu.token('/signup'); const form = { _csrf: nu.csrf, brand: 'Meera Clay', handle: 'meera', name: 'Meera', email: 'meera@example.com', password: 'clay and water', plan: studio.uid, website: '' };
   r = await nu.go('POST', '/signup', { form: { ...form, website: 'http://spam' } }); is(r.status, 422, 'robots are turned away'); r = await nu.go('POST', '/signup', { form: { ...form, handle: 'kumaran' } }); ok(r.status === 422 && r.text.includes('taken'), 'a taken link is reported');
-  r = await nu.go('POST', '/signup', { form }); ok(r.status === 200 && r.text.includes('on the list'), 'new accounts wait for approval'); is((await nu.login('meera@example.com', 'clay and water')).status, 403, 'they cannot sign in yet');
-  r = (await owner.api('GET', 'customers')).json.customers; is([r[0].name, r[0].status], ['Meera Clay', 'pending'], 'they are first in the list'); is((await guest().get('/meera')).status, 503, 'and not public'); await owner.api('POST', `customers/${r[0].uid}/approve`, {}); is((await nu.login('meera@example.com', 'clay and water')).status, 302, 'after approval they can');
+  r = await nu.go('POST', '/signup', { form }); ok(r.status === 200 && r.text.includes('on the list'), 'new accounts wait for approval'); mail = await post.next('owner@example.com', /Approve/); ok(mail.subject.includes('Meera Clay'), 'the studio hears about it', mail.subject); is((await nu.login('meera@example.com', 'clay and water')).status, 403, 'they cannot sign in yet');
+  r = (await owner.api('GET', 'customers')).json.customers; is([r[0].name, r[0].status], ['Meera Clay', 'pending'], 'they are first in the list'); is((await guest().get('/meera')).status, 503, 'and not public'); await owner.api('POST', `customers/${r[0].uid}/approve`, {}); is((await nu.login('meera@example.com', 'clay and water')).status, 302, 'after approval they can'); mail = await post.next('meera@example.com', /ready/); is((await guest().get(way(mail.link))).text.includes('is confirmed'), true, 'the welcome message confirms their address');
   is((await nu.api('GET', 'boot')).json.account.billing.state, 'trial', 'with their trial running'); await owner.api('PATCH', 'settings', { signup: 'closed' }); ok((await guest().get('/signup')).text.includes('invitation'), 'sign-up can be closed'); await owner.api('PATCH', 'settings', { signup: 'open' });
   is((await owner.api('DELETE', `customers/${r[0].uid}`, { confirm: 'wrong' })).status, 422, 'deleting asks for the name'); is((await owner.api('DELETE', `customers/${r[0].uid}`, { confirm: 'Meera Clay' })).status, 200, 'then removes everything'); is((await nu.api('GET', 'boot')).status, 401, 'and signs them out');
+
+  const op = guest(); await op.token('/signup'); r = await op.go('POST', '/signup', { form: { ...form, _csrf: op.csrf, brand: 'Open Door', handle: 'open-door', email: 'open@example.com' } }); mail = await post.next('open@example.com', /Confirm/); is([r.status, way(mail.link).startsWith('/confirm/')], [302, true], 'with sign-up open they start at once and confirm later');
+  post.close(); await owner.api('PATCH', 'settings', { mail_driver: 'off' });
 
   section('Files');
   r = await owner.api('POST', 'assets', undefined, { files: { file: png(60, 40) } }); is([r.status, (await guest().get(r.json.url)).status], [200, 200], 'upload a picture');
@@ -230,7 +256,7 @@ try {
   await owner.api('PATCH', 'settings', { name: 'Atelier', content: { hero_title: 'Hello <b>there</b>' }, terms: '# Payment\n\nPay on time.' }); r = await guest().get('/'); ok(r.text.includes('Hello &lt;b&gt;there&lt;/b&gt;') && r.text.includes('Atelier'), 'the copy can be edited'); ok((await guest().get('/terms')).text.includes('<h2>Payment</h2>'), 'so can the terms');
   for (const p of ['home', 'stats', 'shelves', 'assets', 'team', 'billing', 'staff', 'system', 'payments', 'customers', `customers/${cust.uid}`]) { r = await owner.api('GET', p); is(r.status, 200, 'GET ' + p); }
   r = await owner.api('GET', 'system/backup'); ok(r.status === 200 && r.buf.length > 5000, 'backup');
-  let last; for (let i = 0; i < 14; i++) last = await guest().go('POST', '/open/lead', { json: { book: b.uid, kind: 'gate', values: { email: 'a@b.co' } } }); is(last.status, 429, 'forms are rate limited');
+  const flood = []; for (let i = 0; i < 10; i++) flood.push(...(await Promise.all(Array.from({ length: 10 }, () => guest().go('POST', '/open/lead', { json: { book: b.uid, kind: 'gate', values: { email: 'a@b.co' } } })))).map((x) => x.status)); ok(flood.slice(0, 40).every((x) => x === 200) && flood.at(-1) === 429, 'a busy stall can send forms, a flood cannot', flood.join(' '));
   ok(!/\[[0-9a-f]{7}\]/.test(s.log()), 'no unexpected errors in the log', s.log());
 } catch (x) {
   ok(false, 'stopped early', x.stack);
