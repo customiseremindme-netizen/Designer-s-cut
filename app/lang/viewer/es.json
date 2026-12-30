@@ -72,6 +72,7 @@
   "sent": "Enviado. Gracias.",
   "continue": "Seguir leyendo",
   "skip": "Ahora no",
+  "optional": "opcional",
   "required": "Rellene este campo",
   "badEmail": "Revise el correo electrónico",
   "badPhone": "Revise el número de teléfono",

@@ -99,20 +99,24 @@ final class Front
             self::shelf($a, null);
         }
         if ($p[0] === 'shelf' && isset($p[1])) {
-            $s = App::db()->one('SELECT * FROM shelves WHERE account_id=? AND slug=? AND visible=1', [$a['id'], $p[1]]);
-            self::shelf($a, $s && Accounts::has($a, 'shelves') ? $s : throw new HttpError(404));
+            $s = App::db()->one('SELECT * FROM shelves WHERE account_id=? AND slug=?', [$a['id'], $p[1]]);
+            self::shelf($a, $s && Accounts::has($a, 'shelves') ? $s : self::lost($a));
         }
-        if (count($p) > 1) {
-            throw new HttpError(404);
-        }
-        $b = Books::bySlug($a['id'], strtolower($p[0]));
+        $b = count($p) === 1 ? Books::bySlug($a['id'], strtolower($p[0])) : null;
         if (!$b) {
-            throw new HttpError(404);
+            self::lost($a);
         }
         if ($b['slug'] !== $p[0]) {
             Response::redirect(Books::url($b, $a) . self::qs(), 301);
         }
         self::flipbook($b, $a);
+    }
+
+    /** A wrong address under a customer's link leads back to that customer, not to the platform. */
+    private static function lost(array $a): never
+    {
+        Response::guard('*');
+        View::page('notice', ['title' => 'There is nothing at this address', 'text' => 'The link may have changed. Check it for typing mistakes.', 'account' => $a, 'button' => ['See everything from ' . $a['name'], Accounts::url($a)]], 404);
     }
 
     private static function shelf(array $a, ?array $shelf): never
@@ -124,6 +128,9 @@ final class Front
         $embed = isset($_GET['embed']);
         Response::guard('*');
         header('Cache-Control: private, no-cache');
+        if ($embed || ($shelf && !(int) $shelf['visible'])) {
+            header('X-Robots-Tag: noindex');
+        }
         View::page('shelf', ['a' => $a, 'shelf' => $shelf, 'books' => $books, 'shelves' => $shelves, 'embed' => $embed]);
     }
 
@@ -156,7 +163,7 @@ final class Front
         $frame = "'self'";
         if (!$preview && Accounts::has($a, 'embed')) {
             $d = $b['access']['domains'];
-            $frame = $d ? "'self' " . implode(' ', array_map(static fn ($h) => "https://$h https://*.$h", $d)) : '*';
+            $frame = $d ? "'self' " . implode(' ', array_map(static fn ($h) => "https://$h https://*.$h http://$h http://*.$h", $d)) : '*';
         }
         Response::guard($frame, $script, ['connect' => $connect]);
         header('Cache-Control: private, no-cache');
@@ -299,7 +306,8 @@ final class Front
         return $o;
     }
 
-    private static function home(): never
+    /** The catalogues the platform shows as examples: the owner's choice, or else the newest listed ones. */
+    public static function featured(int $limit): array
     {
         $pick = array_filter((array) App::setting('home_books', []));
         $rows = [];
@@ -314,12 +322,17 @@ final class Front
                 continue;
             }
         }
-        $rows = $rows ?: self::listed(3);
+        return array_slice($rows ?: self::listed($limit), 0, $limit);
+    }
+
+    private static function home(): never
+    {
+        $rows = array_filter((array) App::setting('home_books', [])) ? self::featured(4) : self::featured(3);
         $demos = array_map(static function ($r) {
             $b = Books::hydrate($r[0]);
             $c = Books::config($b, $r[1], ['track' => false]);
             return ['card' => Books::card($b, $r[1]), 'by' => $r[1]['name'], 'config' => ['book' => $c['book'], 'settings' => $c['settings'], 'brand' => $c['brand']], 'embed' => Books::url($b, $r[1])];
-        }, array_slice($rows, 0, 4));
+        }, $rows);
         self::site('home', ['demos' => $demos, 'plans' => App::setting('show_pricing') ? Billing::plans(true) : [], 'shelf' => array_map(static fn ($r) => Books::card($r[0], $r[1]) + ['by' => $r[1]['name']], self::listed(8))]);
     }
 

@@ -72,6 +72,7 @@
   "sent": "Gesendet. Vielen Dank.",
   "continue": "Weiterlesen",
   "skip": "Nicht jetzt",
+  "optional": "freiwillig",
   "required": "Bitte ausfüllen",
   "badEmail": "Bitte E-Mail-Adresse prüfen",
   "badPhone": "Bitte Telefonnummer prüfen",

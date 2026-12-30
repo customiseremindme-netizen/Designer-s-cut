@@ -184,7 +184,7 @@ input.fv-page { width: 88px; border: 0; background: rgb(var(--ink) / .1); text-a
 .fv-cta i { font-size: 20px; } .fv-cta > svg { font-size: 19px; } .fv-cta:hover { filter: brightness(1.1); } .fv-cta:active { transform: scale(.985); } .fv-cta:disabled { opacity: .6; }
 .fv-cta.is-quiet { background: rgb(var(--text) / .08) !important; color: rgb(var(--text)) !important; } .fv-cta.is-quiet:hover { background: rgb(var(--text) / .13) !important; filter: none; } .fv-cta.is-on { color: var(--accent) !important; }
 .fv[data-panel="dark"] .fv-cta.is-on { color: rgb(var(--text)) !important; }
-.fv-form { display: grid; gap: 14px; text-align: start; } .fv-field label { display: block; font-size: 14px; font-weight: 500; margin-bottom: 6px; } .fv-field textarea { padding: 11px 14px; min-height: 84px; resize: vertical; }
+.fv-form { display: grid; gap: 14px; text-align: start; } .fv-field label { display: block; font-size: 14px; font-weight: 500; margin-bottom: 6px; } .fv-field label small { margin-inline-start: 7px; font-size: 13px; font-weight: 400; opacity: .7; } .fv-field textarea { padding: 11px 14px; min-height: 84px; resize: vertical; }
 .fv-field [aria-invalid] { border-color: #c4341f; } .fv-err { color: #b32c18; font-size: 13.5px; } .fv[data-panel="dark"] .fv-err { color: #ff9d8a; } .fv-err:not(:empty) { margin-top: 5px; }
 .fv-agree { display: flex; align-items: flex-start; gap: 10px; font-size: 14px; color: rgb(var(--soft)); cursor: pointer; } .fv-agree input { width: 19px; height: 19px; margin: 1px 0 0; accent-color: var(--accent); flex: none; }
 .fv-form-foot { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; } .fv-form-foot .fv-cta { flex: 1; }

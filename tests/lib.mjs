@@ -6,21 +6,24 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 
-export const root = path.resolve(import.meta.dirname, '..');
+/** The project under test: this one, or with TEST_ROOT a copy that another web server is showing (see TEST_URL below). */
+export const root = path.resolve(process.env.TEST_ROOT || path.join(import.meta.dirname, '..'));
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** Starts PHP's own small server with an empty data folder. To test a real web server instead, give TEST_URL (a copy not yet installed) and TEST_DATA (its data folder). */
 export async function server(env = {}) {
-  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'cut-test-'));
+  const { TEST_URL: url, TEST_DATA } = process.env, data = url ? TEST_DATA : fs.mkdtempSync(path.join(os.tmpdir(), 'cut-test-'));
   const port = 20000 + Math.floor(Math.random() * 20000);
-  const child = spawn('php', ['-d', 'upload_max_filesize=64M', '-d', 'post_max_size=80M', '-d', 'memory_limit=512M', '-d', 'sendmail_path=/bin/true', '-S', `127.0.0.1:${port}`, '-t', 'public', 'scripts/dev-router.php'], { cwd: root, env: { ...process.env, ...env, APP_DATA_DIR: data, PHP_CLI_SERVER_WORKERS: '6' }, stdio: 'ignore', detached: true });
-  const base = `http://127.0.0.1:${port}`;
-  for (let i = 0; i < 60; i++) { try { await call(base, 'GET', '/install'); break; } catch { await wait(50); } }
+  const child = url ? null : spawn('php', ['-d', 'upload_max_filesize=64M', '-d', 'post_max_size=80M', '-d', 'memory_limit=512M', '-d', 'sendmail_path=/bin/true', '-S', `127.0.0.1:${port}`, '-t', 'public', 'scripts/dev-router.php'], { cwd: root, env: { ...process.env, ...env, APP_DATA_DIR: data, PHP_CLI_SERVER_WORKERS: '6' }, stdio: 'ignore', detached: true });
+  const base = url || `http://127.0.0.1:${port}`;
+  if (!url) for (let i = 0; i < 60; i++) { try { await call(base, 'GET', '/install'); break; } catch { await wait(50); } }
   return {
     base, data, port,
-    php: (code, ...args) => execFileSync('php', ['-r', `require '${root}/app/bootstrap.php'; ${code}`, ...args], { env: { ...process.env, APP_DATA_DIR: data }, encoding: 'utf8' }),
+    // On a real web server the helper has to run as the site's own user: TEST_AS=www-data
+    php: (code, ...args) => execFileSync(process.env.TEST_AS ? 'runuser' : 'php', [...(process.env.TEST_AS ? ['-u', process.env.TEST_AS, '--', 'php'] : []), '-r', `require '${root}/app/bootstrap.php'; ${code}`, ...args], { env: { ...process.env, APP_DATA_DIR: data }, encoding: 'utf8' }),
     sql(q, ...p) { return JSON.parse(this.php('$q = $argv[1]; $r = Cut\\Core\\App::db()->q($q, array_slice($argv, 2)); echo json_encode($r->columnCount() ? $r->fetchAll() : $r->rowCount());', q, ...p.map(String))); },
     log: () => { const d = path.join(data, 'logs'); return fs.existsSync(d) ? fs.readdirSync(d).map((f) => fs.readFileSync(path.join(d, f), 'utf8')).join('') : ''; },
-    stop() { try { process.kill(-child.pid); } catch { /* gone */ } fs.rmSync(data, { recursive: true, force: true }); }
+    stop() { if (url) return; try { process.kill(-child.pid); } catch { /* gone */ } fs.rmSync(data, { recursive: true, force: true }); }
   };
 }
 

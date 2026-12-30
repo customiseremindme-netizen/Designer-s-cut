@@ -3,6 +3,8 @@ DirectoryIndex index.php
 
 <IfModule mod_rewrite.c>
 RewriteEngine On
+# Hidden files are nobody's business.
+RewriteRule (^|/)\.(?!well-known/) - [F]
 # Built files, fonts and page images that already exist are sent directly.
 RewriteCond %{REQUEST_FILENAME} -f
 RewriteRule ^(assets|media)/ - [L]

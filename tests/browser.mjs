@@ -1,0 +1,224 @@
+/**
+ * Checks in a real browser: uploading a PDF, the live editor, reading on a computer and on a phone,
+ * enquiries, the reader form, passwords, embedding on another website, signing up.
+ * Run with `npm run test:browser` (needs Playwright with Chromium). `npm run test:browser -- reader phone` runs only those parts.
+ * Results are compared with what the server stored, not only with what the screen shows.
+ */
+import fs from 'node:fs';
+import http from 'node:http';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
+import { Client, server } from './lib.mjs';
+
+let chromium;
+try { ({ chromium } = createRequire(import.meta.url)('playwright')); } catch { console.error('Playwright is not installed. Install it with: npm install --no-save playwright && npx playwright install chromium'); process.exit(1); }
+const only = process.argv.slice(2), out = path.join(import.meta.dirname, 'out'), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+fs.mkdirSync(out, { recursive: true });
+
+/** Six pages with known words, a chapter list and a link. */
+async function pdf(name, pages, word) {
+  const d = await PDFDocument.create(), f = await d.embedFont(StandardFonts.Helvetica); d.setTitle(name);
+  for (let i = 1; i <= pages; i++) { const p = d.addPage([420, 594]); p.drawRectangle({ x: 0, y: 0, width: 420, height: 594, color: rgb(0.94 - i * 0.03, 0.95, 0.9) }); p.drawText(`${word} ${i}`, { x: 40, y: 500, size: 34, font: f, color: rgb(0.1, 0.2, 0.18) }); p.drawText(i === 4 ? 'The zebra lamp, code ZB-44' : 'A line of small text about nothing in particular', { x: 40, y: 440, size: 13, font: f }); }
+  const file = path.join(out, `${name}.pdf`); fs.writeFileSync(file, await d.save()); return file;
+}
+
+const mysql = process.env.TEST_MYSQL ? JSON.parse(process.env.TEST_MYSQL) : null;
+let passed = 0; const failed = [];
+const s = await server(), owner = new Client(s.base);
+const shared = {}, b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+
+/** One part of the checks: its own browser window, its own list of problems the page reported. */
+async function part(name, options, run) {
+  if (only.length && !only.includes(name)) return;
+  const c = await b.newContext({ viewport: { width: 1280, height: 800 }, ...options }), p = await c.newPage(), t0 = Date.now(), noise = [];
+  c.setDefaultTimeout(12000);
+  const listen = (q) => { q.on('pageerror', (e) => noise.push('page error: ' + (e.stack || e.message).slice(0, 300))); q.on('console', (m) => { if (m.type() === 'error') noise.push('console: ' + m.text().slice(0, 240)); }); };
+  listen(p); c.on('page', listen);
+  const ok = (cond, what, info) => { if (cond) passed++; else failed.push(`${name}: ${what}${info === undefined ? '' : '\n      ' + JSON.stringify(info).slice(0, 400)}`); };
+  const until = async (what, fn, ms = 8000) => { const end = Date.now() + ms; let v; do { v = await fn(); if (v) { passed++; return v; } await wait(60); } while (Date.now() < end); failed.push(`${name}: ${what}`); return v; };
+  try { await run({ c, p, ok, until, quiet: (re) => { for (let i = noise.length; i--;) if (re.test(noise[i])) noise.splice(i, 1); } }); } catch (e) { failed.push(`${name}: stopped, ${String(e.message || e).split('\n').slice(0, 6).join(' | ').slice(0, 500)}`); await p.screenshot({ path: path.join(out, `${name}-stopped.png`) }).catch(() => {}); }
+  ok(!noise.length, 'the pages report no errors', noise);
+  await c.close();
+  console.log(`${name} ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+}
+const state = (p) => p.evaluate(() => { const v = window.flipbookViewer; return { page: v.pages.join(','), zoom: +v.stage.z.toFixed(2), air: v.stage.engine.air?.length || 0, panel: v.panels.name || '' }; });
+const still = (p, want) => p.waitForFunction((w) => { const v = window.flipbookViewer; return v?.root.classList.contains('is-ready') && !(v.stage.engine.air?.length) && !v.stage.anim && (w === undefined || v.pages.join(',') === w); }, want, { timeout: 6000 }).then(() => true, () => false);
+/** Waits until page n is on screen and nothing moves any more. */
+const reach = (p, n) => p.waitForFunction((w) => { const v = window.flipbookViewer; return v?.pages.includes(w) && !(v.stage.engine.air?.length) && !v.stage.anim; }, +n, { timeout: 6000 }).then(() => true, () => false);
+const read = async (p, url) => { await p.goto(url); await still(p); };
+const signIn = async (p, email, password) => { await p.goto(s.base + '/login'); await p.fill('[name=email]', email); await p.fill('[name=password]', password); await Promise.all([p.waitForURL(/\/admin/), p.click('form .btn')]); };
+const sample = async (n) => (await s.sql('SELECT b.uid, b.slug, b.title, a.handle, a.uid AS account FROM books b JOIN accounts a ON a.id=b.account_id WHERE a.sample=1 ORDER BY b.id'))[n];
+
+try {
+  // ---------------------------------------------------------------- set up, once, like a new owner
+  await owner.go('POST', '/install', { form: { site: 'Test Studio', name: 'Asha', email: 'owner@example.com', password: 'long enough 1', samples: '1', ...(mysql ? { driver: 'mysql', host: mysql.host, port: mysql.port, db: mysql.db, user: mysql.user, dbpass: mysql.password } : { driver: 'sqlite' }) } });
+  await owner.token('/admin');
+  const books = [await sample(0), await sample(1), await sample(2)], link = (x) => `${s.base}/${x.handle}/${x.slug}`;
+  const file = await pdf('Lamps 2027', 6, 'Lamp');
+
+  await Promise.all([
+    part('upload', {}, async ({ c, p, ok, until }) => {
+      await signIn(p, 'owner@example.com', 'long enough 1');
+      const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.click('.start-mat .btn')]); await fc.setFiles(file);
+      await p.waitForURL(/\/admin\/books\/\w+/); const uid = p.url().split('/').pop().split('#')[0];
+      await p.waitForSelector('.preview', { timeout: 40000 });
+      const get = async () => (await owner.api('GET', 'books/' + uid)).json, live = (q) => p.frameLocator('iframe.preview').locator(q);
+      await p.waitForFunction(() => !document.querySelector('.ed-top .is-main')?.disabled); await p.click('.ed-top .btn.is-main'); await p.waitForSelector('.notice.is-good');
+      let x = await get(); ok(x.status === 'live' && x.pages === 6 && x.title === 'Lamps 2027', 'the PDF is online under its file name', [x.status, x.pages, x.title]);
+      await until('the original PDF is kept', async () => (await get()).source);
+
+      const g = await c.newPage(); await read(g, x.url);
+      ok(await g.evaluate(() => window.flipbookViewer.book.pages.length) === 6, 'the public page has every page');
+      await g.click('[data-tool=search]'); await g.fill('.fv-searchbox input', 'zebra'); await g.waitForSelector('.fv-hit'); ok((await g.textContent('.fv-note')).includes('1'), 'search finds a word in the PDF', await g.textContent('.fv-note'));
+      await g.click('.fv-hit'); ok(await reach(g, 4), 'and opens its page', await state(g)); ok(await g.locator('.fv-mark').count() > 0, 'with the word marked');
+
+      // the editor changes the preview as you go, and saves by itself
+      await p.click('#tab-design'); await p.waitForSelector('.preview'); await p.waitForTimeout(700);
+      await p.click('.effects label:has-text("Slider")'); await until('the preview changes with the page effect', () => live('.fb-stage[data-fx=slider]').count());
+      await p.fill('.ed-name input', 'Lamps and shades'); await until('the title is saved', async () => (await get()).title === 'Lamps and shades');
+      await until('so is the effect', async () => (await get()).settings.effect === 'slider'); await p.keyboard.press('Escape');
+      await p.click('#tab-controls'); await p.click('label:has-text("Download")'); await until('download is switched on', async () => (await get()).settings.controls.download === true);
+
+      // draw a product on a page
+      await p.click('#tab-spots'); await p.click('.strip button:nth-child(2)'); await p.click('.kinds button:has-text("Product")');
+      const r = await p.locator('.paper').boundingBox(); await p.mouse.move(r.x + r.width * 0.3, r.y + r.height * 0.4); await p.mouse.down(); await p.mouse.move(r.x + r.width * 0.55, r.y + r.height * 0.55, { steps: 6 }); await p.mouse.up();
+      await p.getByLabel('Name', { exact: true }).fill('Zebra lamp'); await p.getByLabel('Price', { exact: true }).fill('₹4,200');
+      const spot = await until('the product is saved on its page', async () => (await get()).hotspots.find((h) => h.type === 'product' && h.data.name === 'Zebra lamp' && h.data.price === '₹4,200' && h.page === 2)); ok(spot && spot.x > 0.2 && spot.x < 0.4 && spot.w > 0.15, 'where it was drawn', spot);
+      await g.reload(); await still(g); await g.keyboard.press('ArrowRight'); await still(g); ok(await g.locator('.hs-t-product').count() === 1, 'and readers see it');
+      const [d] = await Promise.all([g.waitForEvent('download'), g.click('[data-tool=download]')]); ok(fs.statSync(await d.path()).size === fs.statSync(file).size, 'readers can download the original PDF', d.suggestedFilename());
+
+      // a new edition behind the same link
+      const more = await pdf('Lamps 2028', 4, 'New'); await p.click('#tab-pages');
+      const [f2] = await Promise.all([p.waitForEvent('filechooser'), p.getByRole('button', { name: 'Replace with a new PDF' }).click()]); await f2.setFiles(more);
+      const y = await until('a new PDF replaces the pages', async () => { const n = await get(); return n.pages === 4 && n; }, 30000); ok(y && y.url === x.url && y.status === 'live' && y.title === 'Lamps and shades' && y.hotspots.length >= 1, 'link, title, status and products stay', y && [y.url, y.status, y.title, y.hotspots.length]);
+      await g.reload(); await still(g); await until('readers get the new pages', () => g.evaluate(() => window.flipbookViewer.book.pages.length === 4)); ok(JSON.stringify(await g.evaluate(() => window.flipbookViewer.loadText())).includes('New 1'), 'with the new words');
+    }),
+
+    part('reader', {}, async ({ p, ok }) => {
+      await read(p, link(books[0])); let v = await state(p); const n = await p.evaluate(() => window.flipbookViewer.book.pages.length), press = async (k, want) => { await p.keyboard.press(k); await still(p, want); return state(p); };
+      ok(v.page === '1' && await p.locator('.fv-arrow.is-left').isDisabled(), 'opens on the cover');
+      v = await press('ArrowRight', '2,3'); ok(v.page === '2,3', 'the arrow key turns', v); ok(p.url().endsWith('#page=2'), 'the address follows', p.url());
+      const box = await p.evaluate(() => { const g = window.flipbookViewer.stage.geometry, r = document.querySelector('.fv-stagebox').getBoundingClientRect(); return { l: r.left + g.cx - g.pageW, r: r.left + g.cx + g.pageW, t: r.top + g.cy - g.pageH / 2, b: r.top + g.cy + g.pageH / 2, cx: r.left + g.cx, cy: r.top + g.cy, w: g.pageW }; });
+      const drag = async (x0, x1, y = box.b - 30) => { await p.mouse.move(x0, y); await p.mouse.down(); await p.mouse.move((x0 + x1) / 2, y - 14, { steps: 5 }); await p.mouse.move(x1, y - 20, { steps: 5 }); await wait(90); const air = (await state(p)).air; await p.mouse.up(); await still(p); return air; };
+      ok(await drag(box.r - 50, box.l + 60) === 1, 'a page follows the pointer'); v = await state(p); ok(v.page === '4,5', 'and lands on the other side', v);
+      await drag(box.r - 50, box.r - 130); v = await state(p); ok(v.page === '4,5', 'a short pull lets it fall back', v);
+      await p.mouse.click(box.r - 10, box.b - 10); await still(p, '6,7'); v = await state(p); ok(v.page === '6,7', 'a click on the corner turns', v);
+      for (let i = 0; i < 3; i++) { await p.keyboard.press('ArrowLeft'); await wait(70); } await still(p, '1'); v = await state(p); ok(v.page === '1', 'quick turns all land', v);
+      v = await press('End'); ok(v.page.split(',').includes(String(n)), 'End', v); v = await press('Home', '1'); ok(v.page === '1', 'Home', v);
+      await press('ArrowRight', '2,3'); await p.mouse.move(box.cx + 90, box.cy); await p.mouse.wheel(0, 120); await still(p, '4,5'); v = await state(p); ok(v.page === '4,5', 'the wheel turns', v);
+
+      // zoom
+      const empty = await p.evaluate(({ cx, cy, w, t, b: bottom }) => { for (let y = t + 60; y < bottom - 60; y += 24) for (let x = cx + 40; x < cx + w * 0.6; x += 24) if (!document.elementFromPoint(x, y)?.closest('a,button,[data-hs]')) return { x, y }; return { x: cx + 60, y: cy }; }, box);
+      await p.mouse.click(empty.x, empty.y); await still(p); v = await state(p); ok(v.zoom > 2, 'a click zooms in', v);
+      const px = () => p.evaluate(() => window.flipbookViewer.stage.px), before = await px(); await p.mouse.move(640, 380); await p.mouse.down(); await p.mouse.move(560, 340, { steps: 6 }); await p.mouse.up(); await wait(500); ok(Math.abs((await px()) - before) > 20, 'dragging moves the page while zoomed', [before, await px()]);
+      const free = await p.evaluate(() => { for (let y = 200; y < 600; y += 30) for (let x = 300; x < 1000; x += 30) if (!document.elementFromPoint(x, y)?.closest('a,button,[data-hs]')) return { x, y }; }); await p.mouse.click(free.x, free.y); await still(p); v = await state(p); ok(v.zoom === 1, 'a click zooms out', v);
+      await p.keyboard.press('+'); await still(p); ok((await state(p)).zoom > 1.2, '+ zooms in'); await p.keyboard.press('0'); await still(p); ok((await state(p)).zoom === 1, '0 fits');
+
+      await p.keyboard.press('End'); await p.keyboard.press('ArrowLeft'); ok(await p.waitForFunction((k) => { const v = window.flipbookViewer; return !v.stage.engine.air.length && !v.stage.engine.jumping && v.pages.join() === `${k - 2},${k - 1}`; }, n, { timeout: 6000 }).then(() => true, () => false), 'a key pressed during a far jump counts when it lands', await state(p));
+    }),
+
+    part('finding', { permissions: ['clipboard-read', 'clipboard-write'] }, async ({ p, ok, until }) => {
+      await read(p, link(books[0])); let v; const n = await p.evaluate(() => window.flipbookViewer.book.pages.length);
+      await p.click('.fv-page'); await p.keyboard.type('9'); await p.keyboard.press('Enter'); await still(p, '8,9'); v = await state(p); ok(v.page === '8,9', 'typing a page number goes there', v);
+      await p.click('[data-tool=contents]'); await p.locator('.fv-toc button').nth(1).click(); ok(await reach(p, await p.evaluate(() => window.flipbookViewer.book.outline[1].page)), 'the contents list goes to a chapter', await state(p));
+      await p.click('[data-tool=pages]'); await p.locator('.fv-thumb').nth(1).click(); await still(p, '2,3'); ok((await state(p)).page === '2,3', 'the page overview goes to a page'); await p.keyboard.press('Escape'); ok((await state(p)).panel === '', 'Escape closes the panel');
+      const rule = await p.locator('.fv-ruler, .ruler').first().boundingBox().catch(() => null); if (rule) { await p.mouse.click(rule.x + rule.width * 0.97, rule.y + rule.height / 2); await still(p); ok(+(await state(p)).page.split(',')[0] >= n - 4, 'the ruler goes near the end', await state(p)); } else ok(false, 'the ruler is there');
+
+      // sharing
+      await p.click('[data-tool=share]'); await p.locator('.fv-share .fv-agree').click(); await p.locator('.fv-copybtn').first().click(); const copied = await p.evaluate(() => navigator.clipboard.readText()); ok(copied.startsWith(link(books[0])) && /#page=\d+$/.test(copied), 'the copied link opens the same page', copied);
+      ok(await p.locator('.fv-qr svg').count() === 1 && (await p.inputValue('.fv-embed textarea')).includes('embed=1'), 'QR code and embed code'); await p.keyboard.press('Escape');
+      const q = await p.context().newPage(); await read(q, copied); ok((await state(q)).page.split(',').includes(copied.split('=').pop()), 'and it does', await state(q)); await q.close();
+
+      // full screen, automatic turning, printing
+      await p.keyboard.press('f'); await until('full screen', () => p.evaluate(() => !!document.fullscreenElement)); await p.keyboard.press('f'); await until('and back', () => p.evaluate(() => !document.fullscreenElement));
+      await p.keyboard.press('Home'); await still(p, '1'); await p.evaluate(() => { window.flipbookViewer.settings.autoplay.seconds = 1; }); await p.click('[data-tool=play]'); await until('pages turn by themselves', async () => (await state(p)).page !== '1', 6000); await p.click('[data-tool=play]'); ok(await p.evaluate(() => !window.flipbookViewer.playing), 'and stop');
+      await p.evaluate(() => { const f = HTMLIFrameElement.prototype, o = Object.getOwnPropertyDescriptor(f, 'contentWindow'); Object.defineProperty(f, 'contentWindow', { get() { const w = o.get.call(this); if (w) w.print = () => { window.printed = [...w.document.images].filter((i) => i.naturalWidth > 0).length; }; return w; } }); });
+      await still(p); await p.click('[data-tool=print], .fv-more'); if (await p.locator('.fv-menu button:has-text("Print")').count()) await p.click('.fv-menu button:has-text("Print")'); await p.click('.fv-print .fv-cta.is-quiet'); await until('every page is prepared for printing', () => p.evaluate((k) => window.printed === k, n), 15000);
+    }),
+
+    part('enquiry', { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36' }, async ({ p, ok, until }) => {
+      await read(p, link(books[0])); const at = await p.evaluate(() => window.flipbookViewer.book.hotspots.filter((h) => h.type === 'product').map((h) => ({ page: h.page, name: h.data.name })));
+      await p.goto(link(books[0]) + '#page=' + at[0].page); await p.reload(); await still(p);
+      await p.locator('.hs-t-product').first().click(); await p.waitForSelector('.fv-dialog.is-product'); const name = await p.textContent('.fv-product h2'); ok(at.some((x) => x.name === name), 'a product opens', name);
+      await p.click('.fv-ctas button.fv-cta'); ok(await p.locator('.fv-badge').textContent() === '1', 'it goes on the list'); await p.click('.fv-ctas button.fv-cta'); await p.waitForSelector('.fv-list li'); await p.click('.fv-qty button >> nth=1'); ok(await p.textContent('.fv-qty output') === '2', 'the quantity changes');
+      ok(/wa\.me\/\d+\?text=/.test(await p.getAttribute('.fv-list-foot a.fv-cta', 'href')), 'WhatsApp gets the list');
+      await p.click('.fv-list-foot button'); await p.click('.fv-form button[type=submit]'); ok(await p.locator('.fv-err:not(:empty)').count() === 1, 'an empty name is pointed out'); ok(await p.locator('.fv-field label small').count() === 2, 'optional fields say so');
+      await p.fill('.fv-form [name=name]', 'Meera'); await p.fill('.fv-form [name=phone]', '98400 12345'); await p.fill('.fv-form [name=message]', 'For a café'); await p.click('.fv-form button[type=submit]'); await p.waitForSelector('.fv-done');
+      const row = (await s.sql("SELECT l.*, b.uid AS book FROM leads l JOIN books b ON b.id=l.book_id WHERE l.kind='enquiry' AND l.name='Meera'"))[0]; ok(row && row.book === books[0].uid && JSON.stringify(row).includes(name.replace(/"/g, '\\"')) && JSON.stringify(row).includes('caf'), 'the enquiry arrives with its products', row);
+      await until('the visit is counted', async () => (await s.sql('SELECT COUNT(*) AS n FROM visits v JOIN books b ON b.id=v.book_id WHERE b.uid=?', books[0].uid))[0].n > 0);
+    }),
+
+    part('phone', { viewport: { width: 390, height: 780 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true }, async ({ c, p, ok, until }) => {
+      await read(p, link(books[2])); const t = await c.newCDPSession(p), touch = (type, pts) => t.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+      const swipe = async (x0, x1, y = 400) => { await touch('touchStart', [[x0, y]]); for (let i = 1; i <= 8; i++) { await touch('touchMove', [[x0 + ((x1 - x0) * i) / 8, y]]); await wait(14); } await touch('touchEnd', []); await still(p); };
+      ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.querySelector('.fv').clientWidth === 390), 'fits the screen');
+      await swipe(320, 60); let v = await state(p); ok(v.page === '2', 'a swipe turns, one page at a time', v); await swipe(60, 330); v = await state(p); ok(v.page === '1', 'and back', v); await swipe(320, 60);
+      await touch('touchStart', [[160, 380], [230, 420]]); for (let i = 1; i <= 8; i++) { await touch('touchMove', [[160 - i * 9, 380 - i * 9], [230 + i * 9, 420 + i * 9]]); await wait(16); } await touch('touchEnd', []); await still(p); v = await state(p); ok(v.zoom > 1.6 && v.page === '2', 'two fingers zoom in', v);
+      await swipe(250, 150); ok((await state(p)).page === '2', 'one finger then moves the page instead of turning', await state(p));
+      const tap = async (x, y) => { await touch('touchStart', [[x, y]]); await touch('touchEnd', []); }; await tap(200, 400); await wait(90); await tap(200, 400); await still(p); v = await state(p); ok(v.zoom === 1, 'a double tap goes back', v);
+      const quiet = await p.evaluate(() => { for (let y = 260; y < 560; y += 20) for (let x = 100; x < 290; x += 20) if (!document.elementFromPoint(x, y)?.closest('a,button,[data-hs]')) return [x, y]; }); await tap(...quiet); await until('a tap hides the controls', () => p.evaluate(() => document.querySelector('.fv').classList.contains('is-bare'))); await tap(...quiet); await until('and brings them back', () => p.evaluate(() => !document.querySelector('.fv').classList.contains('is-bare')));
+      await p.locator('.fv-more').tap(); await p.waitForSelector('.fv-panel-body.is-menu'); await p.waitForTimeout(450); const r = await p.locator('.fv-panel').boundingBox(); ok(r.x === 0 && Math.round(r.width) === 390 && r.y > 100 && r.y + r.height <= 781, 'the menu is a sheet at the bottom', r);
+      await p.getByRole('button', { name: 'Pages', exact: true }).tap(); await p.waitForSelector('.is-pages'); await p.locator('.fv-thumb').nth(4).tap(); await still(p, '5'); v = await state(p); ok(v.page === '5' && v.panel === '', 'choosing a page closes the sheet', v);
+      const small = await p.evaluate(() => [...document.querySelectorAll('.fv-chrome button, .fv-chrome a')].filter((e) => e.offsetParent && !e.closest('.fv-credit') && !e.matches('.fv-credit')).map((e) => ({ t: e.getAttribute('aria-label') || e.textContent, w: e.offsetWidth, h: e.offsetHeight })).filter((x) => x.w < 38 || x.h < 38)); ok(!small.length, 'every button is big enough for a finger', small);
+      await p.setViewportSize({ width: 780, height: 390 }); await still(p); await wait(400); v = await state(p); ok(v.page.split(',').includes('5'), 'turning the phone keeps the page', v);
+    }),
+
+    part('guarded', {}, async ({ c, p, ok, until }) => {
+      const me = new Client(s.base); await me.login('owner@example.com', 'long enough 1'); me.ws = books[1].account;
+      const b1 = (await me.api('GET', 'books/' + books[1].uid)).json; let r = await me.api('PATCH', 'books/' + books[1].uid, { gate: { ...b1.gate, enabled: true, when: 'page', page: 4, consent: 'You may write to me.' } }); ok(r.status === 200, 'the reader form is switched on', r.text);
+      await read(p, link(books[1])); ok(await p.locator('dialog[open]').count() === 0, 'the first pages are free'); await p.keyboard.press('ArrowRight'); await still(p); await p.keyboard.press('ArrowRight'); await p.waitForSelector('.fv-dialog.is-gate');
+      await p.keyboard.press('Escape'); await wait(250); ok(await p.locator('.fv-dialog.is-gate').isVisible(), 'the form stays until it is answered');
+      await p.fill('.is-gate [name=name]', 'Ravi'); await p.fill('.is-gate [name=email]', 'not an address'); await p.click('.is-gate button[type=submit]'); ok((await p.locator('.is-gate .fv-err:not(:empty)').first().textContent()).length > 3, 'a wrong address is pointed out');
+      await p.fill('.is-gate [name=email]', 'ravi@example.com'); await p.click('.is-gate button[type=submit]'); ok(await p.locator('.is-gate').count() === 1, 'the consent line has to be ticked'); await p.check('.is-gate .fv-agree input'); await p.click('.is-gate button[type=submit]'); await p.waitForSelector('.is-gate', { state: 'detached' });
+      ok((await s.sql("SELECT kind FROM leads WHERE email='ravi@example.com'"))[0]?.kind === 'gate', 'the answer is stored'); await p.keyboard.press('End'); await still(p); ok(+(await state(p)).page.split(',').pop() > 6, 'and the rest is open', await state(p)); await p.reload(); await still(p); await p.keyboard.press('End'); await still(p); ok(await p.locator('dialog[open]').count() === 0, 'nobody is asked twice');
+      // password
+      r = await me.api('PATCH', 'books/' + books[1].uid, { visibility: 'password', password: 'moonstone', hint: 'Ask Anita', gate: { ...b1.gate, enabled: false } }); ok(r.status === 200, 'a password is set', r.text);
+      const g = await (await b.newContext()).newPage(); await g.goto(link(books[1])); await g.waitForSelector('.fv-lock'); ok(!(await g.content()).includes('_m.webp') && (await g.textContent('.fv-lock')).includes('Ask Anita'), 'a locked catalogue shows no pages, only the hint');
+      await g.fill('.fv-lock input', 'pearl'); await g.click('.fv-lock button[type=submit]'); await g.waitForSelector('.fv-err:not(:empty)'); await g.fill('.fv-lock input', 'moonstone'); await g.click('.fv-lock button[type=submit]'); ok(await still(g), 'the right password opens it'); await g.context().close();
+    }),
+
+    part('embed', {}, async ({ p, ok, until, quiet }) => {
+      const u = link(books[2]), page = (body) => `<!doctype html><title>Shop</title><style>body{margin:40px;font:16px sans-serif}main{max-width:900px}</style><main><h1>Our shop</h1>${body}<p style="height:1200px">More</p></main><script async src="${s.base}/embed.js"></script>`;
+      const pages = { '/in': page(`<div data-flipbook="${u}" data-title="Pattern book"></div>`), '/cover': page(`<div data-flipbook="${u}" data-view="cover"></div>`), '/link': page(`<a href="${u}" data-flipbook>Read it</a>`), '/shelf': page(`<div data-flipbook="${s.base}/${books[2].handle}"></div>`), '/frame': page(`<iframe src="${u}?embed=1" width="100%" height="600"></iframe>`) };
+      const shop = http.createServer((q, r) => { r.setHeader('content-type', 'text/html; charset=utf-8'); r.end(pages[q.url] || ''); }); await new Promise((r) => shop.listen(0, '127.0.0.1', r)); const at = `http://localhost:${shop.address().port}`;
+      const inside = (sel) => p.frameLocator('iframe').first().locator(sel);
+      try {
+        await p.goto(at + '/in'); await inside('.fv.is-ready').waitFor(); const h = await p.locator('.flipbook-in').evaluate((e) => [e.clientWidth, e.clientHeight]); ok(h[0] === 900 && h[1] > 380 && h[1] < 800, 'it sizes itself on the page', h);
+        const heard = p.evaluate(() => new Promise((r) => document.querySelector('[data-flipbook]').addEventListener('flipbook', (e) => { if (e.detail.flipbook === 'page' && e.detail.page > 1) r(e.detail.pages); }))); await inside('.fv-arrow.is-right').click(); ok((await heard).length === 2, 'the website hears about turned pages');
+        await p.mouse.move(400, 400); await p.mouse.wheel(0, 300); await until('the page around it still scrolls', () => p.evaluate(() => scrollY > 100));
+        await p.setViewportSize({ width: 390, height: 780 }); await wait(700); const m = await p.locator('.flipbook-in').evaluate((e) => [e.clientWidth, e.clientHeight]); ok(m[1] >= 340 && m[1] < 720, 'and on a narrow one', m); await p.setViewportSize({ width: 1280, height: 800 });
+        await p.goto(at + '/cover'); await p.waitForFunction(() => document.querySelector('.flipbook-cover img')?.naturalWidth > 0); await p.click('.flipbook-cover'); await inside('.fv.is-ready').waitFor(); ok(await p.locator('dialog.flipbook-over[open]').count() === 1, 'the cover opens the catalogue over the page'); await inside('.fb-stage').press('Escape'); await until('Escape closes it', async () => !(await p.locator('dialog.flipbook-over').count()));
+        await p.goto(at + '/link'); await p.waitForFunction(() => window.Flipbook); await p.click('a[data-flipbook]'); await inside('.fv.is-ready').waitFor(); await p.click('dialog.flipbook-over button'); await until('any link can open it', async () => p.url().endsWith('/link') && !(await p.locator('dialog.flipbook-over').count()));
+        await p.goto(at + '/shelf'); await inside('a').first().waitFor(); ok(await inside('a img').count() > 0, 'a bookshelf can be embedded too'); await p.goto(at + '/frame'); await inside('.fv.is-ready').waitFor(); ok(true, 'and a plain frame');
+        // only on named websites
+        const me = new Client(s.base); await me.login('owner@example.com', 'long enough 1'); me.ws = books[2].account; await me.api('PATCH', 'books/' + books[2].uid, { access: { domains: ['shop.example'] } });
+        await p.goto(at + '/frame'); await wait(900); ok(!(p.frames()[1]?.url() || '').startsWith(s.base) || !(await p.frames()[1].evaluate(() => !!window.flipbookViewer).catch(() => false)), 'other websites can be kept out'); quiet(/frame-ancestors|Framing|Refused to frame/i); await me.api('PATCH', 'books/' + books[2].uid, { access: { domains: [] } });
+        // a page opened from a folder
+        const f = path.join(out, 'folder.html'); fs.writeFileSync(f, pages['/in']); await p.goto('file://' + f); await inside('.fv.is-ready').waitFor(); ok(true, 'a page opened from a folder may show it');
+      } finally { shop.close(); }
+    }),
+
+    part('customers', {}, async ({ c, p, ok, until }) => {
+      await p.goto(s.base + '/pricing'); await p.locator('a[href^="/signup"]').first().click(); await p.waitForSelector('form[action="/signup"]');
+      for (const [k, v] of Object.entries({ brand: 'Neem & Clay', handle: 'neem', name: 'Divya', email: 'divya@example.com', password: 'a quiet river 9' })) await p.fill(`[name=${k}]`, v);
+      await p.click('form .btn.is-wide'); await until('a new customer waits for approval', async () => (await p.textContent('.slip')).includes('on the list'));
+      const o = await (await b.newContext({ viewport: { width: 1280, height: 800 } })).newPage(); await signIn(o, 'owner@example.com', 'long enough 1'); await o.goto(s.base + '/admin/customers'); await o.getByText('Neem & Clay').first().click(); await o.getByRole('button', { name: /Approve|Let them in/ }).first().click(); await until('the owner lets them in', async () => (await s.sql("SELECT status FROM accounts WHERE handle='neem'"))[0].status === 'active'); await o.context().close();
+      await signIn(p, 'divya@example.com', 'a quiet river 9'); await p.waitForSelector('.start-mat'); ok(await p.locator('.side a[href="/admin/customers"]').count() === 0, 'customers do not see the studio’s pages');
+      await p.goto(s.base + '/admin/brand'); await p.getByLabel(/Brand name|^Name$/).first().fill('Neem and Clay Studio'); await p.keyboard.press('Tab'); const save = p.locator('.savebar .is-main, .savebar .btn').last(); await save.click(); await until('they can rename their brand', async () => (await s.sql("SELECT name FROM accounts WHERE handle='neem'"))[0].name === 'Neem and Clay Studio');
+      const g = await c.newPage(); await g.goto(s.base + '/neem'); ok((await g.textContent('body')).includes('Neem and Clay Studio'), 'their bookshelf carries their name');
+    }),
+
+    part('languages', {}, async ({ p, ok }) => {
+      const me = new Client(s.base); await me.login('owner@example.com', 'long enough 1'); const copy = {}; me.ws = books[0].account;
+      for (const l of ['ta', 'ar']) { const r = await me.api('POST', `books/${books[0].uid}/duplicate`, {}); copy[l] = r.json; await me.api('PATCH', 'books/' + r.json.uid, { lang: l, status: 'live' }); copy[l].url = (await me.api('GET', 'books/' + r.json.uid)).json.url; }
+      await read(p, copy.ta.url); ok(await p.getAttribute('html', 'lang') === 'ta' && await p.getAttribute('[data-tool=search]', 'aria-label') === 'தேடு', 'Tamil buttons');
+      await read(p, copy.ar.url); ok(await p.getAttribute('.fv', 'dir') === 'rtl', 'Arabic runs from the right'); await p.click('[data-tool=search]'); await wait(500); const r = await p.locator('.fv-panel').boundingBox(); ok(Math.round(r.x) <= 24, 'with the panel on the left', r); await p.screenshot({ path: path.join(out, 'arabic.png') });
+    })
+  ]);
+} catch (e) { failed.push('stopped: ' + (e.stack || e).slice(0, 600)); }
+await b.close(); const log = s.log(); s.stop();
+for (const f of failed) console.log('FAIL  ' + f);
+if (log.trim()) console.log('Server log:\n' + log.slice(0, 1500));
+console.log(`${passed} passed, ${failed.length} failed`);
+process.exit(failed.length ? 1 : 0);

@@ -66,7 +66,7 @@ try {
   is([r.status, c.book.pages.length, c.book.trim], [200, 6, { w: 210, h: 297 }], 'the public page works');
   ok(r.text.includes('Spring &lt;Edit&gt; 2027') && !r.text.includes('<Edit>'), 'titles are escaped');
   ok(r.text.includes('Page 2 words'), 'the text is there for search engines');
-  ok(/frame-ancestors \*/.test(r.headers['content-security-policy']) && !r.headers['x-frame-options'], 'other sites may embed it');
+  ok(!/frame-ancestors/.test(r.headers['content-security-policy']) && !r.headers['x-frame-options'], 'other sites may embed it');
   ok(r.headers['content-security-policy'].includes("script-src 'self' 'nonce-"), 'scripts are limited to our own');
   r = await guest().get(c.book.pages[0].m); is([r.status, r.headers['content-type'], r.headers['cache-control']], [200, 'image/png', 'public, max-age=31536000, immutable'], 'pages load and may be cached for good');
   ok(fs.existsSync(media(c.book.pages[0].m)), 'the page image is now a plain file for the web server');
@@ -171,6 +171,12 @@ try {
   section('Shelves');
   const own = (await kum.api('GET', 'books')).json.books; r = await kum.api('POST', 'shelves', { title: 'Bridal', visible: true, books: [kb.uid, b.uid] }); is([r.status, r.json.slug, r.json.books], [200, 'bridal', [kb.uid]], 'a shelf holds only your own flipbooks');
   ok((await guest().get('/kumaran/shelf/bridal')).text.includes('Kanchipuram'), 'the shelf has its own page'); is((await kum.api('DELETE', `shelves/${r.json.uid}`)).status, 200, 'delete a shelf'); ok(own.length === 5, 'nothing else changes');
+
+  r = await kum.api('POST', 'shelves', { title: 'Trade only', visible: false, books: [kb.uid] }); const quietShelf = r.json; r = await guest().get('/kumaran/shelf/trade-only'); is([r.status, r.text.includes('Kanchipuram'), r.headers['x-robots-tag']], [200, true, 'noindex'], 'a hidden shelf opens for people with its link'); ok(!(await guest().get('/kumaran')).text.includes('Trade only'), 'and is not shown on the bookshelf'); await kum.api('DELETE', `shelves/${quietShelf.uid}`);
+  for (const u of ['/kumaran/not-here', '/kumaran/shelf/not-here', '/kumaran/kanchipuram/more']) { r = await guest().get(u); ok(r.status === 404 && r.text.includes('href="' + s.base + '/kumaran"'), 'a wrong address leads back to the customer: ' + u, r.text.match(/<a [^>]*>/)?.[0]); }
+  r = await owner.api('GET', `books/${kb.uid}`, undefined, { headers: { 'X-Workspace': boot.account.uid } }); is([r.status, r.json.workspace], [404, cust.uid], 'the owner is told which workspace a flipbook belongs to'); is((await kum.api('GET', `books/${b.uid}`)).json.workspace, undefined, 'a customer is not');
+  for (const [i, c] of [pdf.subarray(0, 3000), pdf.subarray(3000)].entries()) await kum.api('POST', `books/${kb.uid}/source?i=${i}&of=2&done=1`, undefined, { body: c, headers: { 'Content-Type': 'application/octet-stream' } });
+  r = await kum.api('GET', `books/${kb.uid}`); is([r.json.source?.size, r.json.pages], [5009, 3], 'the original can follow after the pages'); r = await kum.api('GET', `books/${kb.uid}/source`); ok(r.status === 200 && r.buf.equals(pdf), 'and comes back unchanged');
 
   section('Billing');
   await owner.api('PATCH', 'settings', { upi_id: 'studio@upi', seller_gstin: '33ABCDE1234F1Z5', seller_state: 'Tamil Nadu', seller_name: 'Test Studio LLP' });

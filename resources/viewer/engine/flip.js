@@ -96,7 +96,7 @@ export class FlipEngine extends Emitter {
   prev(opts) { return this.turn(-1, opts); }
 
   turn(step, { corner = 1, quiet = false } = {}) {
-    if (this.jumping) return false;
+    if (this.jumping) { this.queued = clamp((this.queued || 0) + step, -3, 3); return false; } // carried out on landing
     this.dropPeek();
     const to = this.pos + step;
     if (to < 0 || to > this.max) return false;
@@ -119,13 +119,12 @@ export class FlipEngine extends Emitter {
     if (!d) return;
     this.dropPeek();
     if (!animate || this.reduced) { this.air = []; this.linger = []; this.under = null; this.pos = to; this.changed(); this.render(); this.settled(); return; }
-    if (Math.abs(d) <= 3 && !this.jumping) {
-      const step = Math.sign(d);
-      for (let k = 0; k < Math.abs(d); k++) setTimeout(() => !this.dead && this.turn(step, { quiet: k > 0 }), k * 105);
-      return;
-    }
-    this.riffle(to);
+    this.queued = 0;
+    if (Math.abs(d) <= 3 && !this.jumping) this.hop(d); else this.riffle(to);
   }
+
+  /** A few pages on, one shortly after the other. */
+  hop(d) { for (let k = 0; k < Math.abs(d); k++) setTimeout(() => !this.dead && this.turn(Math.sign(d), { quiet: k > 0 }), k * 105); }
 
   /** Far jumps lift a handful of sheets instead of every page in between. */
   riffle(to) {
@@ -284,7 +283,10 @@ export class FlipEngine extends Emitter {
     this.retire();
     this.render();
     if (this.air.length || this.linger.length) this.raf = requestAnimationFrame(this.onFrame);
-    else { this.clock = 0; this.jumping = false; this.settled(); }
+    else {
+      this.clock = 0; this.jumping = false; this.settled();
+      if (this.queued) { const d = this.queued; this.queued = 0; this.hop(d); }
+    }
   }
 
   step(s, now, dt) {

@@ -72,6 +72,7 @@
   "sent": "Envoyé. Merci.",
   "continue": "Continuer la lecture",
   "skip": "Pas maintenant",
+  "optional": "facultatif",
   "required": "Merci de remplir ce champ",
   "badEmail": "Vérifiez l’adresse e-mail",
   "badPhone": "Vérifiez le numéro de téléphone",

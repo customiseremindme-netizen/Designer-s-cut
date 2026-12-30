@@ -9,10 +9,11 @@ export function form(app, fields, { submit, onsubmit, consent, extra }) {
     const input = f.type === 'textarea' ? h('textarea', { id, rows: 3, name: f.key }) : f.type === 'select' ? h('select', { id, name: f.key }, h('option', { value: '', text: '' }), (f.options || []).map((o) => h('option', { value: o, text: o })))
       : h('input', { id, name: f.key, type: f.type || ({ email: 'email', phone: 'tel', password: 'password' }[f.key] || 'text'), autocomplete: auto, inputmode: f.key === 'phone' ? 'tel' : null, maxlength: 300 });
     if (f.value) input.value = f.value;
+    input.required = !!f.required;
     const err = h('p.fv-err', { id: id + 'e', role: 'alert' });
     inputs[f.key] = { f, input, err };
     input.addEventListener('input', () => { err.textContent = ''; input.removeAttribute('aria-invalid'); });
-    return h('div.fv-field', {}, h('label', { for: id }, label, f.required ? '' : ''), input, err);
+    return h('div.fv-field', {}, h('label', { for: id }, label, f.required ? '' : h('small', { text: t('optional') })), input, err);
   });
   let agree = null;
   if (consent) { agree = h('input', { type: 'checkbox', required: true }); rows.push(h('label.fv-agree', {}, agree, h('span', { text: consent }))); }

@@ -216,7 +216,8 @@ export class Viewer {
     const b = h('button.fv-page', { type: 'button', 'aria-label': this.t('goTo'), 'data-tip': this.t('goTo') }, this.pageNow = h('b'), h('span', { text: ' / ' + this.book.pages.length }));
     b.onclick = () => {
       const i = h('input.fv-page', { type: 'text', inputmode: 'numeric', value: this.pages[0], 'aria-label': this.t('goTo') });
-      const done = (go) => { if (!i.isConnected) return; const n = parseInt(i.value, 10); i.replaceWith(b); if (go && n) this.goTo(clamp(n, 1, this.book.pages.length)); };
+      let left = false; // removing the box also blurs it
+      const done = (go) => { if (left) return; left = true; const n = parseInt(i.value, 10); i.replaceWith(b); if (go && n) this.goTo(clamp(n, 1, this.book.pages.length)); };
       i.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); });
       i.addEventListener('blur', () => done(true));
       b.replaceWith(i); i.focus(); i.select();

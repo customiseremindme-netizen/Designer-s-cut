@@ -29,12 +29,12 @@ final class Response
         exit;
     }
 
-    /** Security headers for every page. $frame: who may show the page in a frame. */
+    /** Security headers for every page. $frame: who may show the page in a frame. For '*' nothing is sent, because browsers read a star as "any website" and would still refuse apps and pages opened from a folder. */
     public static function guard(string $frame = "'self'", array $script = [], array $extra = []): void
     {
         Request::$nonce = Request::$nonce ?: Crypto::token(12);
         $s = implode(' ', ["'self'", "'nonce-" . Request::$nonce . "'", ...$script]);
-        $csp = ["default-src 'self'", "script-src $s", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob: https:", "media-src 'self' blob: https:", "font-src 'self' data:", "connect-src 'self' " . implode(' ', $extra['connect'] ?? []), "frame-src 'self' https:", "worker-src 'self' blob:", "object-src 'none'", "base-uri 'self'", "form-action 'self'", 'frame-ancestors ' . $frame];
+        $csp = ["default-src 'self'", "script-src $s", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob: https:", "media-src 'self' blob: https:", "font-src 'self' data:", "connect-src 'self' " . implode(' ', $extra['connect'] ?? []), "frame-src 'self' https:", "worker-src 'self' blob:", "object-src 'none'", "base-uri 'self'", "form-action 'self'", ...($frame === '*' ? [] : ['frame-ancestors ' . $frame])];
         header('Content-Security-Policy: ' . implode('; ', $csp));
         header('X-Content-Type-Options: nosniff');
         header('Referrer-Policy: strict-origin-when-cross-origin');
